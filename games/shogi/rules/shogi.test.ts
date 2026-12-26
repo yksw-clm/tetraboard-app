@@ -145,6 +145,24 @@ test.each([
     "repetition",
     draw,
   ],
+  [
+    "最初の同一局面までの手は連続王手に含めない",
+    "9/8k/9/9/9/9/9/9/1K5R1 b -",
+    "b9a9 i2i1" + " h9i9 i1h1 i9h9 h1i1".repeat(3),
+    0,
+    14,
+    "perpetual_check",
+    secondWins,
+  ],
+  [
+    "最初の同一局面の直後の手も連続王手の判定に含める",
+    rookChecks,
+    "h9g9 i1h1 g9h9 h1i1" + " h9i9 i1h1 i9h9 h1i1".repeat(2),
+    0,
+    12,
+    "repetition",
+    draw,
+  ],
   ["499手のあと1手", kings, "e9e8", 499, 500, "move_limit", draw],
   ["500手目の王手が解けた", rookChecks, "h9i9 i1h1", 499, 501, "move_limit", draw],
   ["500手目で詰み", pawnMate, "a3a2", 499, 500, "checkmate", firstWins],
@@ -156,6 +174,27 @@ test.each([
 
 test.each([
   ["第3回の同一局面", initialSfen, repetition.repeat(2), 0, { seat: 0, number: 9 }],
+  [
+    "持ち駒が違えば別の局面",
+    "4k4/9/9/9/4r4/9/9/9/K8 b 4P",
+    " P*d5 e5d5 a9b9 d5c5 b9a9 c5e5".repeat(3),
+    0,
+    { seat: 0, number: 19 },
+  ],
+  [
+    "成りが違えば別の局面",
+    "4k4/9/9/9/9/9/9/9/K7R b -",
+    " i9h9 e1d1 h9i9 d1e1".repeat(2) + " i9i3+ e1d1 i3i9 d1e1",
+    0,
+    { seat: 0, number: 13 },
+  ],
+  [
+    "番が違えば別の局面",
+    kings,
+    "e9e8 e1d1 e8d9 d1e1 d9e9 e1e2 e9d9 e2d1 d9e9 d1e1 e9e8 e1d1 e8d9 d1e1 d9e9",
+    0,
+    { seat: 1, number: 16 },
+  ],
   ["498手のあと1手", kings, "e9e8", 498, { seat: 1, number: 500 }],
   ["500手目が王手", rookChecks, "h9i9", 499, { seat: 1, number: 501 }],
 ] as const)("%s では次の番へ進む", (_name, sfen, moves, before, turn) => {
