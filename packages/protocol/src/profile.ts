@@ -26,26 +26,40 @@ function countable(sequence: string): string {
   return oneEmoji === null && !forbidden.test(parts) ? "🐈" : parts;
 }
 
-export function parseProfile(input: unknown): Profile | null {
+export type ProfileError = "invalid_name" | "invalid_icon";
+
+export function validateProfile(input: unknown): Profile | ProfileError {
   if (
     input === null ||
     typeof input !== "object" ||
     !("name" in input) ||
-    typeof input.name !== "string" ||
+    typeof input.name !== "string"
+  ) {
+    return "invalid_name";
+  }
+
+  const counted = input.name.replace(sequences, countable);
+  const normalizedCounted = counted.normalize("NFC").trim().replace(/\s+/gu, " ");
+  if (
+    forbidden.test(counted) ||
+    [...normalizedCounted].length > NAME_MAX ||
+    !/[\p{L}\p{N}\p{P}\p{S}]/u.test(normalizedCounted)
+  ) {
+    return "invalid_name";
+  }
+
+  if (
     !("icon" in input) ||
     typeof input.icon !== "string" ||
     !/^[a-z0-9-]{1,32}$/.test(input.icon)
   ) {
-    return null;
+    return "invalid_icon";
   }
 
-  const counted = input.name.replace(sequences, countable);
-  if (forbidden.test(counted)) return null;
+  return { name: input.name.normalize("NFC").trim().replace(/\s+/gu, " "), icon: input.icon };
+}
 
-  const name = input.name.normalize("NFC").trim().replace(/\s+/gu, " ");
-  const normalizedCounted = counted.normalize("NFC").trim().replace(/\s+/gu, " ");
-  return [...normalizedCounted].length <= NAME_MAX &&
-    /[\p{L}\p{N}\p{P}\p{S}]/u.test(normalizedCounted)
-    ? { name, icon: input.icon }
-    : null;
+export function parseProfile(input: unknown): Profile | null {
+  const result = validateProfile(input);
+  return typeof result === "string" ? null : result;
 }

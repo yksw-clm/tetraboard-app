@@ -6,7 +6,7 @@ import {
 } from "cloudflare:test";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import type { ClientMessage } from "@tetraboard/protocol";
-import { connect, create, enter, key, profile, readyAll, settings } from "./room-test-client.ts";
+import { connect, create, enter, saveProfile, readyAll, settings } from "./room-test-client.ts";
 import type { RoomInfo } from "./room-info.ts";
 
 vi.mock("./games.ts", async (original) => {
@@ -53,14 +53,14 @@ function snapshots(...clients: Client[]) {
 }
 
 async function seat(client: Client, ...witnesses: Client[]) {
-  client.send({ type: "sit", profile });
+  client.send({ type: "sit" });
   return snapshots(client, ...witnesses);
 }
 
 async function filled(input?: Parameters<typeof create>[0]) {
   const room = await create(input);
   const a = await enter(room.room, room.owner);
-  const guest = key();
+  const guest = await saveProfile();
   const b = await enter(room.room, guest);
   const [seated] = await seat(b, a);
   const remove = { type: "remove", memberId: seated.players[1].memberId } as const;
@@ -213,7 +213,7 @@ it("同じ設定や準備完了の再送では何も届かない", async () => {
   });
 });
 
-it("別タブを閉じ、改名し、別の人が座っても準備完了は残る", async () => {
+it("別タブを閉じ、別の人が座っても準備完了は残る", async () => {
   const { room, owner } = await create();
   const a = await enter(room, owner);
   const tab = await enter(room, owner);
@@ -221,10 +221,6 @@ it("別タブを閉じ、改名し、別の人が座っても準備完了は残�
   await snapshots(a, tab);
   tab.socket.close(1000);
   await tab.closed(1000);
-  const renamed = { ...profile, name: "太郎" };
-  a.send({ type: "sit", profile: renamed });
-  expect(await a.snapshot()).toMatchObject({ players: [{ profile: renamed, ready: true }] });
-
   const b = await enter(room);
   const [joined] = await seat(b, a);
   expect(joined.players).toMatchObject([{ ready: true }, { ready: false }]);
@@ -454,28 +450,6 @@ it("観戦者には待機中は spectator、開始後は started を先に返す
   expect(await rejection(observer, ready)).toBe("started");
   expect((await observer.snapshot()).match).not.toBeNull();
   expect(await rejection(observer, unready)).toBe("started");
-});
-
-it("席を外される前の画面から改名と準備完了が続けて届いても、対局は始まらない", async () => {
-  const { a, b, remove } = await filled();
-  a.ready();
-  await a.snapshot();
-  a.send(remove);
-  await a.snapshot();
-
-  b.send({ type: "sit", profile: { ...profile, name: "次郎" } });
-  b.ready();
-
-  expect(await a.snapshot()).toMatchObject({
-    startsAt: null,
-    players: [{ ready: true }, { ready: false }],
-  });
-  for (const you of [1, "spectator", 1]) expect((await b.snapshot()).you).toBe(you);
-  expect(await b.message()).toEqual({
-    type: "rejected",
-    request: "ready",
-    reason: "seat_changed",
-  });
 });
 
 it("別のタブで座り直すと、前の席の画面からの準備完了を断る", async () => {

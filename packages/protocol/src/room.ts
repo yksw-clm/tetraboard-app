@@ -5,8 +5,6 @@ export interface CreateRoom {
   readonly game: string;
   readonly settings: unknown;
   readonly seatCount: number;
-  readonly key: string;
-  readonly profile: Profile;
 }
 
 /**
@@ -16,8 +14,9 @@ export interface CreateRoom {
  * pong が返らない場合や、合図の途絶を示す 4408 で閉じた場合はつなぎ直す。
  */
 export type ClientMessage =
-  | { readonly type: "enter"; readonly key: string }
-  | { readonly type: "sit"; readonly profile: Profile }
+  | { readonly type: "enter" }
+  /** 名前とアイコンは着席時に決まり、着席済みなら何も起きない。 */
+  | { readonly type: "sit" }
   /** 画面に出ていた設定の版と自分の着席番号を送り、別の設定や、座り直した席への同意にしない。 */
   | {
       readonly type: "ready";

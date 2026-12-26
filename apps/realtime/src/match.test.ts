@@ -14,7 +14,7 @@ import {
   connect,
   create,
   enter,
-  key,
+  saveProfile,
   profile,
   readyAll,
   settings,
@@ -64,11 +64,11 @@ function fixShuffle(value = 0xffff_ffff) {
 
 async function started(input?: Parameters<typeof create>[0]) {
   const room = await create(input);
-  const guest = key();
+  const guest = await saveProfile(opponent);
   const first = await enter(room.room, room.owner);
   const second = await enter(room.room, guest);
   fixShuffle();
-  second.send({ type: "sit", profile: opponent });
+  second.send({ type: "sit" });
   await Promise.all([first.snapshot(), second.snapshot()]);
   const views = await startMatch([first, second], clockSetter());
   return { ...room, first, second, guest, views };
@@ -129,8 +129,8 @@ it.each([true, false])(
   "全員が準備完了になると始まり、名前も抽選した席へ移る (%s)",
   async (swapped) => {
     const { room, owner } = await create();
-    const second = await enter(room);
-    second.send({ type: "sit", profile: opponent });
+    const second = await enter(room, await saveProfile(opponent));
+    second.send({ type: "sit" });
     expect(await second.snapshot()).toMatchObject({ you: 1, match: null });
     const witness = await enter(room);
     fixShuffle(swapped ? 0 : 0xffff_ffff);
@@ -153,7 +153,7 @@ it("早い Alarm を設定し直し、遅れて複数回動いても一度だけ
   expect(before.alarm).toBe(deadline);
   expect(await runDurableObjectAlarm(stub)).toBe(true);
   expect(await stored(stub)).toEqual(before);
-  await rejected(first, { type: "sit", profile }, "started");
+  await rejected(first, { type: "sit" }, "started");
   now.mockReturnValue(deadline + 100);
   expect(await runDurableObjectAlarm(stub)).toBe(true);
   for (const snapshot of await Promise.all([first.snapshot(), second.snapshot()])) {
@@ -203,7 +203,7 @@ it("対局の状態と席に応じて操作を断り、不正な着手の形を�
   await rejected(observer, { type: "resign" }, "spectator");
   await rejected(second, move, "not_your_turn");
   await rejected(first, { ...move, action: {} }, "invalid_action");
-  await rejected(observer, { type: "sit", profile: { name: "", icon: "" } }, "started");
+  await rejected(observer, { type: "sit" }, "started");
   expect(observer.initial.match?.outcome).toBeNull();
   first.send({ type: "resign" });
   for (const snapshot of await Promise.all([
@@ -239,8 +239,8 @@ it("隠れた操作を本人にだけ配信し、復帰しても相手の値を�
     view: { choice: "private choice" },
     turn: null,
   });
-  await rejected(second, { type: "sit", profile }, "started");
-  await rejected(observer, { type: "sit", profile }, "started");
+  await rejected(second, { type: "sit" }, "started");
+  await rejected(observer, { type: "sit" }, "started");
   second.socket.close(1000);
   await second.closed(1000);
   const returned = await enter(room, guest);
@@ -259,8 +259,8 @@ it("非公開の操作で休止復帰や再接続後の表示時刻が変わら�
       first.send({ type: "act", turn: 1, action: "private choice" });
       await first.snapshot();
     }
-    await rejected(second, { type: "sit", profile }, "started");
-    await rejected(observer, { type: "sit", profile }, "started");
+    await rejected(second, { type: "sit" }, "started");
+    await rejected(observer, { type: "sit" }, "started");
 
     await evictDurableObject(stub);
     now.mockReturnValue(startTime + 5_000);
@@ -270,7 +270,7 @@ it("非公開の操作で休止復帰や再接続後の表示時刻が変わら�
     const returned = await enter(room, guest);
     const reconnected = await observer.snapshot();
     const newObserver = await enter(room);
-    await rejected(newObserver, { type: "sit", profile }, "started");
+    await rejected(newObserver, { type: "sit" }, "started");
 
     returned.send({ type: "act", turn: 1, action: "another choice" });
     await returned.snapshot();
@@ -359,9 +359,9 @@ it("開始前の画面から送った退室を断り、確認後の退室で抜�
   const now = freeze();
   const { room, owner, stub } = await create();
   const first = await enter(room, owner);
-  const second = await enter(room);
+  const second = await enter(room, await saveProfile(opponent));
   fixShuffle();
-  second.send({ type: "sit", profile: opponent });
+  second.send({ type: "sit" });
   await Promise.all([first.snapshot(), second.snapshot()]);
   await readyAll([first, second]);
   now.mockReturnValue(startTime + 3_000);
@@ -398,7 +398,7 @@ it("期限の保存後に退室の保存だけが失敗しても、残った全�
   first.send({ type: "leave", started: true });
   await first.closed(1011);
   const receivers = [second, observer, duplicate];
-  for (const client of receivers) client.send({ type: "sit", profile });
+  for (const client of receivers) client.send({ type: "sit" });
   for (const client of receivers) {
     const snapshot = await client.snapshot();
     expect(view(snapshot).game.withdrawn).toEqual({ seat: 0, reason: "timeout" });
@@ -460,12 +460,12 @@ it("退室を一度だけ配信し、最後の退室後は記録を残して同�
 it("3席で1人だけ退室し、残った席の番と期限を保って対局が続く", async () => {
   const { room, owner, stub } = await create({ game: "secret", seatCount: 3 });
   const a = await enter(room, owner);
-  const b = await enter(room);
-  const thirdKey = key();
-  const c = await enter(room, thirdKey);
-  b.send({ type: "sit", profile: opponent });
+  const b = await enter(room, await saveProfile(opponent));
+  const thirdCookie = await saveProfile();
+  const c = await enter(room, thirdCookie);
+  b.send({ type: "sit" });
   await Promise.all([a.snapshot(), b.snapshot(), c.snapshot()]);
-  c.send({ type: "sit", profile });
+  c.send({ type: "sit" });
   await Promise.all([a.snapshot(), b.snapshot(), c.snapshot()]);
   const initial = await startMatch([a, b, c], clockSetter());
   c.send({ type: "act", turn: 1, action: "private choice" });
@@ -486,20 +486,20 @@ it("3席で1人だけ退室し、残った席の番と期限を保って対局�
     type: "withdraw",
     reason: "left",
   });
-  const returned = await enter(room, thirdKey);
+  const returned = await enter(room, thirdCookie);
   const seat = initial[2].you as number;
   expect(returned.initial).toMatchObject({
     you: seat,
     match: { turn: null, view: { choice: "private choice" } },
   });
   expect(returned.initial.players[seat]).toMatchObject({ left: true, connected: false });
-  await rejected(a, { type: "sit", profile }, "started");
-  await rejected(b, { type: "sit", profile }, "started");
+  await rejected(a, { type: "sit" }, "started");
+  await rejected(b, { type: "sit" }, "started");
   await rejected(returned, { type: "act", turn: 1, action: "return" }, "not_your_turn");
   await rejected(returned, { type: "resign" }, "not_playing");
   a.send({ type: "act", turn: 1, action: "continue" });
   expect((await a.snapshot()).match).toMatchObject({ view: { choice: "continue", outcome: null } });
-  await rejected(b, { type: "sit", profile }, "started");
+  await rejected(b, { type: "sit" }, "started");
 });
 
 it("期限の更新後に取引が失敗しても Alarm は前の時刻に戻る", async () => {

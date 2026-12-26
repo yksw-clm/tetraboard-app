@@ -4,14 +4,15 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import type { Game } from "@tetraboard/game-core";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
-import { keyId } from "./key.ts";
+import { createHash } from "node:crypto";
+import type { Account } from "./account.ts";
 import type { Snapshot } from "@tetraboard/protocol";
 import type { RoomInfo } from "./room-info.ts";
 import type { Room } from "./room.ts";
-import { connect, create, enter, key, profile, settings, startMatch } from "./room-test-client.ts";
+import { connect, create, enter, saveProfile, settings, startMatch } from "./room-test-client.ts";
 
 vi.mock("./games.ts", async (original) => {
   const { games } = await original<typeof import("./games.ts")>();
@@ -61,10 +62,10 @@ async function started(
     seatCount,
     settings: { ...settings, clock: { ...settings.clock, mainMs } },
   });
-  const guest = key();
+  const guest = await saveProfile();
   const a = await enter(room.room, room.owner);
   const b = await enter(room.room, guest);
-  b.send({ type: "sit", profile });
+  b.send({ type: "sit" });
   await Promise.all([a.snapshot(), b.snapshot()]);
   if (seatCount === 2) await startMatch([a, b], (time) => now.mockReturnValue(time));
   return { ...room, guest, a, b };
@@ -72,9 +73,9 @@ async function started(
 
 async function three(mainMs: number) {
   const room = await started(mainMs, 3);
-  const third = key();
+  const third = await saveProfile();
   const c = await enter(room.room, third);
-  c.send({ type: "sit", profile });
+  c.send({ type: "sit" });
   await Promise.all([room.a.snapshot(), room.b.snapshot(), c.snapshot()]);
   const [initial] = await startMatch([room.a, room.b, c], (time) => now.mockReturnValue(time));
   return { ...room, third, c, initial };
@@ -107,7 +108,7 @@ async function alarm(stub: Stub) {
 }
 
 async function noSnapshot(client: Client) {
-  client.send({ type: "sit", profile });
+  client.send({ type: "sit" });
   expect(await client.message()).toEqual({ type: "rejected", request: "sit", reason: "started" });
 }
 
@@ -308,11 +309,14 @@ it("接続中に再起動したら先に戻った席を待つ側とする", asyn
 
 it("90秒で合図のない席と観戦者を閉じ、合図のある席を残す", async () => {
   const { a, b, room, owner, stub } = await started();
-  const observer = await enter(room);
+  const observer = await enter(room, null);
+  const hash = createHash("sha256").update(owner.slice("__Host-session=".length)).digest("hex");
+  const ownerId = await env.DB.prepare("SELECT account_id FROM sessions WHERE token_hash = ?")
+    .bind(hash)
+    .first<string>("account_id");
   await runInDurableObject(stub, (_, ctx) => {
-    const ownerId = keyId(owner);
     vi.spyOn(ctx, "getWebSocketAutoResponseTimestamp").mockImplementation((peer) =>
-      (peer.deserializeAttachment() as { id: string } | null)?.id === ownerId
+      (peer.deserializeAttachment() as { account: Account | null } | null)?.account?.id === ownerId
         ? new Date(start + 20_000)
         : null,
     );
@@ -354,7 +358,7 @@ it("新しい接続の入室後に古い接続の切断通知が届いても切�
   a.socket.close(1000);
   await a.closed(1000);
 
-  b.send({ type: "sit", profile });
+  b.send({ type: "sit" });
   expect(await b.message()).toEqual({ type: "rejected", request: "sit", reason: "started" });
   await noSnapshot(returned);
 });
@@ -460,7 +464,7 @@ it("開始前に別の席が着席しても、作った人の退室期限は延�
   at(200_000);
   const guest = await enter(room);
 
-  guest.send({ type: "sit", profile });
+  guest.send({ type: "sit" });
 
   const snapshot = await guest.snapshot();
   expect(snapshot.players[0]).toMatchObject({ connected: false, leavesAt: start + 300_000 });
@@ -470,7 +474,7 @@ it("開始前も、期限後に Alarm より先に本人が戻ると席とホス
   const { room, owner } = await create();
   const a = await enter(room, owner);
   const b = await enter(room);
-  b.send({ type: "sit", profile });
+  b.send({ type: "sit" });
   await Promise.all([a.snapshot(), b.snapshot()]);
   await close(a, b);
   at(300_001);
@@ -505,7 +509,7 @@ it("開始前は5分で席を空け、最後の席なら未入室の接続も閉
   const watcher = await enter(room);
   await close(a, watcher);
   const b = await enter(room);
-  b.send({ type: "sit", profile });
+  b.send({ type: "sit" });
   await Promise.all([b.snapshot(), watcher.snapshot()]);
   await signal(stub);
   at(300_000);

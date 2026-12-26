@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite dev",
+    "dev": "pnpm run migrate:local < /dev/null && vite dev --port 8787 --strictPort",
+    "migrate:local": "cf d1 migrations apply e066e88b-23d2-401d-b884-bf98221bca85 --local",
     "build": "vite build",
     "typecheck": "tsc"
   },

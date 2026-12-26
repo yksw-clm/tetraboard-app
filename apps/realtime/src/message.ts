@@ -1,12 +1,6 @@
-import { keyId } from "./key.ts";
 import type { ClientMessage } from "@tetraboard/protocol";
 
-export type Message =
-  | Exclude<ClientMessage, { type: "enter" | "sit" }>
-  | { readonly type: "enter"; readonly id: string }
-  | { readonly type: "sit"; readonly profile: unknown };
-
-export function parseMessage(data: string | ArrayBuffer): Message | null {
+export function parseMessage(data: string | ArrayBuffer): ClientMessage | null {
   if (typeof data !== "string" || data.length > 4096) return null;
   let input: unknown;
   try {
@@ -16,12 +10,9 @@ export function parseMessage(data: string | ArrayBuffer): Message | null {
   }
   if (input === null || typeof input !== "object" || !("type" in input)) return null;
   switch (input.type) {
-    case "enter": {
-      const id = "key" in input ? keyId(input.key) : null;
-      return id === null ? null : { type: "enter", id };
-    }
+    case "enter":
     case "sit":
-      return { type: "sit", profile: "profile" in input ? input.profile : undefined };
+      return { type: input.type };
     case "ready":
       return "settingsVersion" in input &&
         typeof input.settingsVersion === "number" &&
