@@ -1,0 +1,12 @@
+{
+  // TypeScript 7 は svelte-check の対応がまだ実験的なので、リポジトリ全体で 6 系を使う。
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "esnext",
+    "module": "nodenext",
+    "types": ["node"],
+    "skipLibCheck": true
+  },
+  "include": ["lint"]
+}

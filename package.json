@@ -1,0 +1,28 @@
+{
+  "name": "tetraboard",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "games/*",
+    "packages/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --filter './apps/*' dev",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint --deny-warnings",
+    "build": "bun run --filter '@tetraboard/*' build",
+    "typecheck": "tsc && bun run --filter '@tetraboard/*' typecheck",
+    "test": "vitest run",
+    "check": "bun run format:check && bun run lint && bun run build && bun run typecheck && bun run test"
+  },
+  "devDependencies": {
+    "@oxlint/plugins": "^1.99.0",
+    "@types/node": "26",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}
