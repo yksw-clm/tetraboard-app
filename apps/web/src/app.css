@@ -1,0 +1,28 @@
+@import "@tetraboard/design/tokens.css";
+
+:root {
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  color: var(--color-text);
+  background: var(--color-page);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:where(:focus-visible) {
+  outline: var(--line-strong) solid var(--color-focus);
+  outline-offset: var(--line-strong);
+}
