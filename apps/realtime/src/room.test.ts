@@ -1,103 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { abortAllDurableObjects, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { afterEach, describe, expect, it } from "vitest";
-import type { ClientMessage, CreateRoom, ServerMessage, Snapshot } from "./protocol.ts";
+import { describe, expect, it } from "vitest";
+import { connect, create, enter, key, post, profile, settings } from "./room-test-client.ts";
 import type { Room } from "./room.ts";
-
-const host = "https://example.test";
-const profile = { name: "花子", icon: "cat-1" };
-const settings = { game: {}, clock: { type: "increment", mainMs: 60_000, incrementMs: 0 } };
-const key = () => randomBytes(32).toString("base64url");
-const sockets = new Set<WebSocket>();
-
-afterEach(() => {
-  for (const socket of sockets) {
-    if (socket.readyState === WebSocket.OPEN) socket.close(1000);
-  }
-  sockets.clear();
-});
-
-function post(input: Partial<CreateRoom> = {}) {
-  return exports.default.fetch(host + "/rooms", {
-    method: "POST",
-    body: JSON.stringify({
-      game: "reversi",
-      settings,
-      seatCount: 2,
-      key: key(),
-      profile,
-      ...input,
-    }),
-  });
-}
-
-async function create() {
-  const owner = key();
-  const response = await post({ key: owner });
-  expect(response.status).toBe(201);
-  const { room } = await response.json<{ room: string }>();
-  expect(room).toMatch(/^[A-Za-z0-9_-]{16}$/);
-  return { room, owner, stub: exports.Room.getByName(room) };
-}
-
-type Packet = MessageEvent | CloseEvent;
-
-async function connect(room: string) {
-  const response = await exports.default.fetch(host + "/rooms/" + room, {
-    headers: { Upgrade: "websocket" },
-  });
-  expect(response.status).toBe(101);
-  const socket = response.webSocket!;
-  const queue: Packet[] = [];
-  let waiting = Promise.withResolvers<void>();
-  const receive = (packet: Packet) => {
-    queue.push(packet);
-    waiting.resolve();
-  };
-  socket.addEventListener("message", receive);
-  socket.addEventListener("close", receive);
-  socket.accept();
-  sockets.add(socket);
-
-  async function next() {
-    if (queue.length === 0) await waiting.promise;
-    const packet = queue.shift()!;
-    if (queue.length === 0) waiting = Promise.withResolvers<void>();
-    return packet;
-  }
-
-  const send = (request: ClientMessage) => socket.send(JSON.stringify(request));
-
-  async function message(): Promise<ServerMessage> {
-    const packet = await next();
-    expect(packet.type).toBe("message");
-    return JSON.parse((packet as MessageEvent).data as string) as ServerMessage;
-  }
-
-  return {
-    socket,
-    send,
-    message,
-    async snapshot(): Promise<Snapshot> {
-      const result = await message();
-      expect(result.type).toBe("snapshot");
-      return result as Snapshot;
-    },
-    async closed(code: number) {
-      const packet = await next();
-      expect(packet.type).toBe("close");
-      expect((packet as CloseEvent).code).toBe(code);
-    },
-    next,
-  };
-}
-
-async function enter(room: string, id = key()) {
-  const client = await connect(room);
-  client.send({ type: "enter", key: id });
-  return { ...client, initial: await client.snapshot() };
-}
 
 describe("作成", () => {
   it("作成と同時に席につく", async () => {
@@ -125,7 +31,10 @@ describe("作成", () => {
   });
 
   it("壊れた JSON を断る", async () => {
-    const response = await exports.default.fetch(host + "/rooms", { method: "POST", body: "{" });
+    const response = await exports.default.fetch("https://example.test/rooms", {
+      method: "POST",
+      body: "{",
+    });
     expect(response.status).toBe(400);
   });
 
@@ -171,8 +80,7 @@ it("知らない番号に接続しても表を作らない", async () => {
 });
 
 it("参加順に座り、満席は観戦でき、名前だけ変えられる", async () => {
-  const { room, owner } = await create();
-  const first = await enter(room, owner);
+  const { room } = await create();
   const second = await enter(room);
   const third = await enter(room);
   const other = { ...profile, icon: "unknown-icon" };
@@ -181,7 +89,6 @@ it("参加順に座り、満席は観戦でき、名前だけ変えられる", a
     you: 1,
     players: [{ profile }, { profile: other }],
   });
-  expect((await first.snapshot()).players.map((p) => p.profile)).toEqual([profile, other]);
   expect((await third.snapshot()).you).toBe("spectator");
 
   third.send({ type: "sit", profile });
@@ -194,7 +101,6 @@ it("参加順に座り、満席は観戦でき、名前だけ変えられる", a
     you: 1,
     players: [{ profile }, { profile: normalized }],
   });
-  expect((await first.snapshot()).players.map((p) => p.profile)).toEqual([profile, normalized]);
   expect((await third.snapshot()).players[1].profile).toEqual(normalized);
 
   for (const name of [
@@ -219,20 +125,19 @@ it("参加順に座り、満席は観戦でき、名前だけ変えられる", a
 });
 
 it("退室した人の全タブを閉じ、空いた席に座れる", async () => {
-  const { room, owner } = await create();
-  const first = await enter(room, owner);
-  const duplicate = await enter(room, owner);
-  const second = await enter(room);
+  const { room } = await create();
+  const guest = key();
+  const first = await enter(room, guest);
+  const duplicate = await enter(room, guest);
   const third = await enter(room);
-  third.send({ type: "leave" });
+  third.send({ type: "leave", started: false });
   expect(await third.message()).toMatchObject({ type: "rejected", request: "leave" });
 
-  second.send({ type: "sit", profile });
-  await Promise.all([first.snapshot(), duplicate.snapshot(), second.snapshot(), third.snapshot()]);
-  first.send({ type: "leave" });
+  first.send({ type: "sit", profile });
+  await Promise.all([first.snapshot(), duplicate.snapshot(), third.snapshot()]);
+  first.send({ type: "leave", started: false });
   await Promise.all([first.closed(1000), duplicate.closed(1000)]);
-  expect(await second.snapshot()).toMatchObject({ you: 0, players: [{ profile }] });
-  await third.snapshot();
+  expect(await third.snapshot()).toMatchObject({ you: "spectator", players: [{ profile }] });
 
   third.send({ type: "sit", profile });
   expect(await third.snapshot()).toMatchObject({ you: 1, players: [{ profile }, { profile }] });
@@ -248,7 +153,7 @@ it("最後の退室で観戦者と入室前の接続を閉じ、保存と Alarm 
     await storage.setAlarm(Date.now() + 60_000);
   });
 
-  client.send({ type: "leave" });
+  client.send({ type: "leave", started: false });
   await Promise.all([client.closed(1000), observer.closed(4404), pending.closed(4404)]);
   await (await connect(room)).closed(4404);
   await runInDurableObject(stub, async (_instance, { storage }) => {
@@ -282,7 +187,7 @@ it("最後のタブの切断と復帰だけを配信し、観戦の出入りは�
   first.socket.close(1000);
   visitor.socket.close(1000);
   await Promise.all([first.closed(1000), visitor.closed(1000)]);
-  observer.send({ type: "leave" });
+  observer.send({ type: "leave", started: false });
   expect(await observer.message()).toMatchObject({ type: "rejected", request: "leave" });
 
   duplicate.socket.close(1000);

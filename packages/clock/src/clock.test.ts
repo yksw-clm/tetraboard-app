@@ -14,7 +14,13 @@ import {
   type WithdrawReason,
 } from "@tetraboard/game-core";
 import { expect, test } from "vitest";
-import { withClock, type Clocked, type ClockedState, type ClockSettings } from "./index.ts";
+import {
+  clockTurnStartedAt,
+  withClock,
+  type Clocked,
+  type ClockedState,
+  type ClockSettings,
+} from "./index.ts";
 
 interface State {
   readonly turns: readonly Turn[];
@@ -144,8 +150,13 @@ test.each([
   { clock: perTurn, remainingMs: [0, 0, 0], deadline: 1250 },
   { clock: byoyomi, remainingMs: [750, 1000, 1000], deadline: 2250 },
 ])("各方式で1手の時間を精算する ($clock)", ({ clock, remainingMs, deadline }) => {
-  const step = play(start(clock).state, 250, { seat: 1, number: 1 });
+  const initial = start(clock).state;
+  expect(clockTurnStartedAt(clocked.view(initial, "spectator").clock)).toBe(0);
+  const step = play(initial, 250, { seat: 1, number: 1 });
   expect(step.state.clock).toEqual({ remainingMs, running: { seat: 1, deadline } });
+  expect(clockTurnStartedAt(clocked.view(step.state, "spectator").clock)).toBe(250);
+  const finished = play(step.state, 500);
+  expect(clockTurnStartedAt(clocked.view(finished.state, "spectator").clock)).toBeNull();
 });
 
 test("持ち時間を使い切る手と次の手に秒読みが付く", () => {

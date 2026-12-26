@@ -1,5 +1,6 @@
 export {
   withClock,
+  clockTurnStartedAt,
   type Clock,
   type ClockSettings,
   type Clocked,

@@ -22,7 +22,13 @@ export interface CreateRoom {
 export type ClientMessage =
   | { readonly type: "enter"; readonly key: string }
   | { readonly type: "sit"; readonly profile: Profile }
-  | { readonly type: "leave" };
+  | { readonly type: "act"; readonly turn: number; readonly action: unknown }
+  | { readonly type: "resign" }
+  /**
+   * started は、頼んだときの画面に対局があったか（終局後も true）。
+   * "started" で断られたら、負けになると本人に確かめてから送り直す。
+   */
+  | { readonly type: "leave"; readonly started: boolean };
 
 export type ServerMessage =
   | Snapshot
@@ -30,6 +36,7 @@ export type ServerMessage =
 
 export interface Snapshot {
   readonly type: "snapshot";
+  /** 端末の時刻との差を補うためのサーバー時刻。表示中の時計の開始時刻を下回らない。 */
   readonly now: number;
   readonly game: string;
   readonly settings: unknown;
@@ -41,6 +48,8 @@ export interface Snapshot {
 
 export interface PlayerView {
   readonly profile: Profile;
+  /** 退室済みの席は、本人が見に戻っても false。 */
   readonly connected: boolean;
+  readonly left: boolean;
   readonly leavesAt: number | null;
 }
