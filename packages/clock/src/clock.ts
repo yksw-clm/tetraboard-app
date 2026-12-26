@@ -1,6 +1,9 @@
 import type { Game, GameTypes, Seat } from "@tetraboard/game-core";
 
-/** 時間はすべてミリ秒。 */
+/**
+ * 時間はすべてミリ秒。
+ * incrementMs が 0 なら持ち時間だけ、byoyomi の mainMs が 0 なら1手ごとの制限になる。
+ */
 export type ClockSettings =
   | { readonly type: "increment"; readonly mainMs: number; readonly incrementMs: number }
   | { readonly type: "byoyomi"; readonly mainMs: number; readonly periodMs: number };
@@ -40,6 +43,7 @@ export interface Clocked<T extends GameTypes> {
 }
 
 function validMs(value: unknown, min: number): value is number {
+  // 実質無制限の設定を防ぐため、24時間を上限とする。
   return (
     typeof value === "number" && Number.isInteger(value) && value >= min && value <= 86_400_000
   );

@@ -209,6 +209,10 @@ test("同じ席でも番号が進めば精算し、同じ番号でも席が変�
 
 test.each(["resigned", "left"] as const)("番の席の離脱では加算しない (%s)", (reason) => {
   const step = withdraw(clocked, start().state, 0, reason, at(250));
+  expect(step.events[0]).toEqual({
+    type: "game",
+    event: { type: "withdrawn", seat: 0, reason },
+  });
   expect(step.state.clock).toEqual({
     remainingMs: [750, 1000, 1000],
     running: { seat: 1, deadline: 1250 },
