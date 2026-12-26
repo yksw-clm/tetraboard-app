@@ -53,13 +53,12 @@ export function place(board: Board, seat: Seat, square: Square, flipped: readonl
   return next;
 }
 
-export function isEdge(square: Square): boolean {
-  const row = Math.floor(square / width);
-  const column = square % width;
-  return row === 0 || row === width - 1 || column === 0 || column === width - 1;
-}
-
-const corners = new Set<Square>([0, width - 1, width * (width - 1), width * width - 1]);
+export const cornerSquares: readonly Square[] = Object.freeze([
+  0,
+  width - 1,
+  width * (width - 1),
+  width * width - 1,
+]);
 
 export function chooseSquare(
   moves: readonly Square[],
@@ -67,7 +66,7 @@ export function chooseSquare(
   noise: number,
   random: () => number,
 ): Square | null {
-  const cornerMoves = moves.filter((square) => corners.has(square));
+  const cornerMoves = moves.filter((square) => cornerSquares.includes(square));
   const candidates = cornerMoves.length > 0 ? cornerMoves : moves;
 
   let best = null;

@@ -1,13 +1,23 @@
-import { chooseSquare, flippedBy, place, type Board, type Square } from "@tetraboard/flip-board";
+import {
+  chooseSquare,
+  cornerSquares,
+  flippedBy,
+  place,
+  type Board,
+  type Square,
+} from "@tetraboard/flip-board";
 import type { ChooseAction, Seat } from "@tetraboard/game-core";
 import { legalMoves, type ReversiTypes } from "../rules/index.ts";
 
-const cornerNeighbors = new Map<Square, readonly Square[]>([
-  [0, [1, 8, 9]],
-  [7, [6, 14, 15]],
-  [56, [48, 49, 57]],
-  [63, [54, 55, 62]],
-]);
+const width = 8;
+const cornerNeighbors = cornerSquares.map((corner) => {
+  const horizontal = corner % width === 0 ? 1 : -1;
+  const vertical = corner < width ? width : -width;
+  return {
+    corner,
+    neighbors: [corner + horizontal, corner + vertical, corner + horizontal + vertical],
+  };
+});
 
 type Scoring = (board: Board, seat: Seat, square: Square) => number;
 
@@ -32,13 +42,13 @@ export const reversiCpu: {
   easy: choose((board, seat, square) => flippedBy(board, seat, square).length, 4),
   normal: choose((board, seat, square) => {
     let score = 0;
-    for (const [corner, neighbors] of cornerNeighbors) {
+    for (const { corner, neighbors } of cornerNeighbors) {
       if (board[corner] === null && neighbors.includes(square)) score -= 8;
     }
 
     const next = place(board, seat, square, flippedBy(board, seat, square));
     const replies = legalMoves(next, 1 - seat);
-    if (replies.some((reply) => cornerNeighbors.has(reply))) score -= 25;
+    if (replies.some((reply) => cornerSquares.includes(reply))) score -= 25;
     return score - replies.length;
   }, 3),
 };

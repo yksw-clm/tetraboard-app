@@ -1,4 +1,4 @@
-import { chooseSquare, flippedBy, isEdge, place, type Square } from "@tetraboard/flip-board";
+import { chooseSquare, cornerSquares, flippedBy, place, type Square } from "@tetraboard/flip-board";
 import type { ChooseAction, Seat } from "@tetraboard/game-core";
 import {
   legalMoves,
@@ -7,7 +7,13 @@ import {
   type Position,
 } from "../rules/index.ts";
 
-const corners = new Set<Square>([0, 7, 56, 63]);
+const width = 8;
+
+function isEdge(square: Square): boolean {
+  const row = Math.floor(square / width);
+  const column = square % width;
+  return row === 0 || row === width - 1 || column === 0 || column === width - 1;
+}
 
 type Scoring = (
   position: Position,
@@ -42,7 +48,7 @@ export const fourReversiCpu: {
     for (const opponent of opponents) {
       const replies = legalMoves(next, opponent);
       penalty += replies.length;
-      if (replies.some((reply) => corners.has(reply))) penalty += 25;
+      if (replies.some((reply) => cornerSquares.includes(reply))) penalty += 25;
     }
     return 2 * flipped.length + (isEdge(square) ? 6 : 0) - penalty / opponents.length;
   }, 2),
