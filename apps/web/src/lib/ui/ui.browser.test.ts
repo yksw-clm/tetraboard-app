@@ -10,28 +10,23 @@ let browser: Browser;
 let url: string;
 
 beforeAll(async () => {
-  const vite = fileURLToPath(new URL("./bin/vite.js", import.meta.resolve("vite/package.json")));
-  const processHandle = spawn(
-    process.execPath,
-    [vite, "dev", "--host", "127.0.0.1", "--port", "0"],
-    {
-      cwd: root,
-      stdio: ["ignore", "pipe", "inherit"],
-    },
-  );
+  const entry = fileURLToPath(new URL("./ui.browser-server.mjs", import.meta.url));
+  const processHandle = spawn(process.execPath, [entry], {
+    cwd: root,
+    stdio: ["ignore", "ignore", "inherit", "ipc"],
+  });
   server = processHandle;
-  url = await new Promise<string>((resolve, reject) => {
+  const port = await new Promise<number>((resolve, reject) => {
     processHandle.once("error", reject);
     processHandle.once("exit", (code) =>
       reject(new Error(`開発サーバーが終了しました (${code})。`)),
     );
-    let output = "";
-    processHandle.stdout.on("data", (chunk: Buffer) => {
-      output += chunk.toString();
-      const address = output.match(/http:\/\/127\.0\.0\.1:\d+\//);
-      if (address) resolve(new URL("parts", address[0]).href);
+    processHandle.once("message", (message) => {
+      if (typeof message === "number") resolve(message);
+      else reject(new Error("開発サーバーからポートを受け取れませんでした。"));
     });
   });
+  url = `http://127.0.0.1:${port}/parts`;
   browser = await chromium.launch({ channel: "chrome" });
 }, 30_000);
 
