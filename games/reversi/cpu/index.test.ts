@@ -46,16 +46,8 @@ test.each([0, 1 - Number.EPSILON])("やさしいは角を取る (乱数の上限
 });
 
 test.each([0, 1 - Number.EPSILON])("ふつうは角を取る (乱数の上限 %s)", (edge) => {
-  let state = opening;
-  for (const square of [26, 34, 41, 18, 20, 42, 44, 13, 25, 52, 53, 16, 45, 54, 49, 43, 6, 17]) {
-    const [{ seat, number }] = reversi.turns(state);
-    const step = act(reversi, state, { seat, turn: number, action: { square } }, context);
-    if (!step.ok) throw new Error(step.reason);
-    state = step.state;
-  }
-
-  expect(state.turn).toEqual({ seat: 0, number: 19 });
-  expect(chosenSquares("normal", reversi.view(state, 0), edge)).toEqual(new Set([63]));
+  const view = position("......0./.....0../111.0.../.1101.../..011.../.00111../.0..111./........");
+  expect(chosenSquares("normal", view, edge)).toEqual(new Set([63]));
 });
 
 test("ふつうは相手に角を渡す手を避ける", () => {
@@ -120,5 +112,5 @@ test("ふつうは先後を入れ替えた40局でやさしいに勝ち越す", 
       if (first.rank < second.rank && first.seats.includes(normal)) wins++;
     }
   }
-  expect(wins).toBeGreaterThanOrEqual(30);
+  expect(wins).toBeGreaterThanOrEqual(35);
 });
