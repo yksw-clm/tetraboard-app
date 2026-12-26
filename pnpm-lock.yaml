@@ -302,6 +302,22 @@ importers:
         specifier: 'catalog:'
         version: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)
 
+  games/four-gomoku:
+    dependencies:
+      '@tetraboard/game-core':
+        specifier: workspace:*
+        version: link:../../packages/game-core
+      '@tetraboard/line-board':
+        specifier: workspace:*
+        version: link:../../packages/line-board
+    devDependencies:
+      '@tetraboard/clock':
+        specifier: workspace:*
+        version: link:../../packages/clock
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+
   games/four-reversi:
     dependencies:
       '@tetraboard/flip-board':
@@ -323,6 +339,9 @@ importers:
       '@tetraboard/game-core':
         specifier: workspace:*
         version: link:../../packages/game-core
+      '@tetraboard/line-board':
+        specifier: workspace:*
+        version: link:../../packages/line-board
     devDependencies:
       '@tetraboard/clock':
         specifier: workspace:*
@@ -377,6 +396,16 @@ importers:
         version: 6.0.3
 
   packages/game-core:
+    devDependencies:
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+
+  packages/line-board:
+    dependencies:
+      '@tetraboard/game-core':
+        specifier: workspace:*
+        version: link:../game-core
     devDependencies:
       typescript:
         specifier: 'catalog:'

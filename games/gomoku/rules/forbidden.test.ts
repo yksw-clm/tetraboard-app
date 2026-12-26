@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { emptyBoard, place } from "./board.ts";
+import { emptyBoard, place } from "@tetraboard/line-board";
 import { forbiddenReasons } from "./index.ts";
 
 test.each([
