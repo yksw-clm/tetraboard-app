@@ -187,8 +187,8 @@ it("参加順に座り、満席は観戦でき、名前だけ変えられる", a
   third.send({ type: "sit", profile });
   expect(await third.message()).toEqual({ type: "rejected", request: "sit", reason: "full" });
 
-  const renamed = { name: "  e\u0301　 𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷  ", icon: other.icon };
-  const normalized = { name: "é 𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷", icon: other.icon };
+  const renamed = { name: "  e\u0301　 𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷  ", icon: other.icon };
+  const normalized = { name: "é 𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷", icon: other.icon };
   second.send({ type: "sit", profile: renamed });
   expect(await second.snapshot()).toMatchObject({
     you: 1,
@@ -198,7 +198,7 @@ it("参加順に座り、満席は観戦でき、名前だけ変えられる", a
   expect((await third.snapshot()).players[1].profile).toEqual(normalized);
 
   for (const name of [
-    "𠮷".repeat(13),
+    "𠮷".repeat(11),
     "",
     "  ",
     "a\nb",

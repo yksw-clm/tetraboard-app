@@ -5,7 +5,7 @@ export interface Profile {
   readonly icon: string;
 }
 
-export const NAME_MAX = 12;
+export const NAME_MAX = 10;
 
 export interface CreateRoom {
   readonly game: string;
