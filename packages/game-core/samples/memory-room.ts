@@ -47,22 +47,44 @@ export class MemoryRoom<T extends GameTypes> {
     return this.json;
   }
 
-  private record(): MatchRecord<T> {
-    const record: MatchRecord<T> = JSON.parse(this.json);
+  private record(json = this.json): MatchRecord<T> {
+    const record: MatchRecord<T> = JSON.parse(json);
     freeze(record);
     return record;
   }
 
-  private state(): T["state"] {
-    const state = replay(this.game, this.record());
+  private state(record = this.record()): T["state"] {
+    let active = new Map<Seat, number>();
+    const used = new Map<Seat, Set<number>>();
+    const checkTurns = (state: T["state"]) => {
+      const next = new Map(this.game.turns(state).map(({ seat, number }) => [seat, number]));
+      for (const [seat, number] of next) {
+        if (active.get(seat) === number) continue;
+        const numbers = used.get(seat) ?? new Set<number>();
+        if (numbers.has(number)) throw new Error(`席 ${seat} の番 ${number} が再利用されました`);
+        numbers.add(number);
+        used.set(seat, numbers);
+      }
+      active = next;
+      return state;
+    };
+    const state = replay(
+      {
+        ...this.game,
+        initialState: (settings, seatCount) =>
+          checkTurns(this.game.initialState(settings, seatCount)),
+        apply: (current, event) => checkTurns(this.game.apply(current, event)),
+      },
+      record,
+    );
     freeze(state);
     return state;
   }
 
   private save(step: Step<T>): void {
     const record = this.record();
-    this.json = JSON.stringify({ ...record, events: [...record.events, ...step.events] });
-    assert.deepEqual(this.state(), step.state);
+    const json = JSON.stringify({ ...record, events: [...record.events, ...step.events] });
+    assert.deepEqual(this.state(this.record(json)), step.state);
     const outcome = this.game.outcome(step.state);
     if (outcome !== null) {
       assert.deepEqual(
@@ -73,6 +95,7 @@ export class MemoryRoom<T extends GameTypes> {
         assert.equal(rank, 1 + outcome.filter((side) => side.rank < rank).length);
       }
     }
+    this.json = json;
   }
 
   turns() {

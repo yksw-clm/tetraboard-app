@@ -17,7 +17,8 @@ export interface Context {
 
 /**
  * 今、操作を受け付ける席。
- * number は、その席に求めることが変わったら必ず前と違う値にする。同じ席が続けて動くときも変える。
+ * number は状態から決まり、記録を再生しても同じになる。
+ * 席に求めることが変わったり、番がなくなったりしたら、その対局の同じ席で使った番号は再利用しない。
  * ほかの席が動いただけで、求めることが変わらないなら、変えない。
  * 番号はその席に送られるので、その席が知らないこと（隠れた操作の回数など）から作らない。
  */
@@ -62,6 +63,7 @@ export interface Game<T extends GameTypes = GameTypes> {
   parseSettings(input: unknown): T["settings"] | null;
   /** この設定で始められる席の数。昇順で、空にしない。 */
   seatCounts(settings: T["settings"]): readonly number[];
+  /** 過去の設定と席数に対する結果を保つ。変わりうる初期値は start の出来事に書く。 */
   initialState(settings: T["settings"], seatCount: number): T["state"];
   /** 配札や先手の抽選など、始まりの出来事。 */
   start(state: T["state"], context: Context): readonly T["event"][];
