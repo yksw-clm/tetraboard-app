@@ -9,7 +9,8 @@
     "typecheck": "tsc"
   },
   "dependencies": {
-    "@tetraboard/game-core": "workspace:*"
+    "@tetraboard/game-core": "workspace:*",
+    "@tetraboard/line-board": "workspace:*"
   },
   "devDependencies": {
     "@tetraboard/clock": "workspace:*",

@@ -1,6 +1,7 @@
 import type { Game, Seat, Side, Turn, WithdrawReason } from "@tetraboard/game-core";
-import { emptyBoard, place, runsThrough, type Board, type Square } from "./board.ts";
+import { emptyBoard, place, runsThrough, type Board, type Square } from "@tetraboard/line-board";
 import { forbiddenReasons } from "./forbidden.ts";
+import { isExactFive } from "./line.ts";
 
 export type Settings = Readonly<Record<string, never>>;
 
@@ -74,7 +75,7 @@ export const gomoku: Game<GomokuTypes> = {
     const board = place(state.board, seat, square);
     const lines = runsThrough(board, square)
       .map(({ squares }) => squares)
-      .filter(({ length }) => (seat === 0 ? length === 5 : length >= 5));
+      .filter((squares) => (seat === 0 ? isExactFive(squares) : squares.length >= 5));
     const events: Event[] = [{ type: "placed", seat, square, lines }];
     const opponent = 1 - seat;
     if (lines.length > 0) {

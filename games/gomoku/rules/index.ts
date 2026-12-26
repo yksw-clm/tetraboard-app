@@ -1,4 +1,4 @@
-export type { Board, Square } from "./board.ts";
+export type { Board, Square } from "@tetraboard/line-board";
 export { forbiddenReasons, type ForbiddenReason } from "./forbidden.ts";
 export {
   gomoku,

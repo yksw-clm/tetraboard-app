@@ -1,4 +1,5 @@
-import { place, runsThrough, type Board, type Square } from "./board.ts";
+import { place, runsThrough, type Board, type Square } from "@tetraboard/line-board";
+import { isExactFive } from "./line.ts";
 
 export type ForbiddenReason = "double_three" | "double_four" | "overline";
 
@@ -14,7 +15,7 @@ export function forbiddenReasons(board: Board, square: Square): readonly Forbidd
 
 function analyze(board: Board, square: Square): Analysis {
   const runs = runsThrough(board, square);
-  if (runs.some(({ squares }) => squares.length === 5)) return { wins: true, reasons: [] };
+  if (runs.some(({ squares }) => isExactFive(squares))) return { wins: true, reasons: [] };
 
   let threes = 0;
   let fours = 0;
@@ -25,16 +26,15 @@ function analyze(board: Board, square: Square): Analysis {
     for (const end of run.ends) {
       const extendedBoard = place(board, 0, end);
       const extended = runsThrough(extendedBoard, square)[direction]!;
-      if (extended.squares.length === 5) {
+      if (isExactFive(extended.squares)) {
         fourStones.add(extended.squares.filter((stone) => stone !== end).join(","));
       }
       if (threes >= 2 || three || extended.squares.length !== 4 || extended.ends.length !== 2) {
         continue;
       }
 
-      const openFour = extended.ends.every(
-        (finish) =>
-          runsThrough(place(extendedBoard, 0, finish), square)[direction]!.squares.length === 5,
+      const openFour = extended.ends.every((finish) =>
+        isExactFive(runsThrough(place(extendedBoard, 0, finish), square)[direction]!.squares),
       );
       if (!openFour) continue;
 
