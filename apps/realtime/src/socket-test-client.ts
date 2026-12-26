@@ -5,6 +5,7 @@ type Packet = MessageEvent | CloseEvent;
 
 export function listen(socket: WebSocket) {
   const queue: Packet[] = [];
+  let shown: Snapshot | undefined;
   let waiting = Promise.withResolvers<void>();
   const receive = (packet: Packet) => {
     queue.push(packet);
@@ -25,12 +26,22 @@ export function listen(socket: WebSocket) {
   async function message(): Promise<ServerMessage> {
     const packet = await next();
     expect(packet.type).toBe("message");
-    return JSON.parse((packet as MessageEvent).data as string) as ServerMessage;
+    const result = JSON.parse((packet as MessageEvent).data as string) as ServerMessage;
+    if (result.type === "snapshot") shown = result;
+    return result;
+  }
+
+  /** 最後に読んだ全体を画面とみなし、そこに出ている席と設定で準備完了を送る。 */
+  function ready() {
+    if (shown === undefined || shown.you === "spectator") throw new Error("Not seated");
+    const { settingsVersion, players, you } = shown;
+    send({ type: "ready", settingsVersion, memberId: players[you].memberId });
   }
 
   return {
     socket,
     send,
+    ready,
     message,
     async snapshot(): Promise<Snapshot> {
       const result = await message();

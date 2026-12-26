@@ -29,7 +29,7 @@ vi.mock("./games.ts", async (original) => {
 type Client = Awaited<ReturnType<typeof enter>>;
 type Stub = Awaited<ReturnType<typeof create>>["stub"];
 
-const ready = { type: "ready", settingsVersion: 0 } as const;
+const ready = { type: "ready", settingsVersion: 0, memberId: 1 } as const;
 const unready = { type: "unready" } as const;
 const leave = { type: "leave", started: false } as const;
 const changed = { ...settings, clock: { ...settings.clock, mainMs: 120_000 } };
@@ -82,7 +82,7 @@ async function rejection(client: Client, request: ClientMessage) {
 
 it("満席でも1人だけ準備完了なら始まらない", async () => {
   const { a, b, room } = await filled();
-  a.send(ready);
+  a.ready();
   await snapshots(a, b);
 
   at(3_001);
@@ -151,7 +151,7 @@ it("秒読みを取り消して再び全員が準備完了になると3秒から
   await snapshots(a, b);
 
   at(2_000);
-  b.send(ready);
+  b.ready();
 
   expect(await a.snapshot()).toMatchObject({ startsAt: start + 5_000, match: null });
   at(3_000);
@@ -180,9 +180,9 @@ it("古い設定の準備完了を断り、新しい版なら受け付ける", a
   const { a, b } = await filled();
   a.send(change);
   expect(await b.snapshot()).toMatchObject({ settings: changed, settingsVersion: 1 });
-  expect(await rejection(b, ready)).toBe("settings_changed");
+  expect(await rejection(b, { ...ready, memberId: 2 })).toBe("settings_changed");
 
-  b.send({ ...ready, settingsVersion: 1 });
+  b.ready();
   expect(await b.snapshot()).toMatchObject({ players: [{ ready: false }, { ready: true }] });
 });
 
@@ -202,7 +202,7 @@ it("同じ設定や準備完了の再送では何も届かない", async () => {
   const { a, b } = await counting();
 
   a.send({ type: "changeSettings", settings });
-  a.send(ready);
+  a.ready();
   expect(await rejection(a, { type: "remove", memberId: a.initial.players[0].memberId })).toBe(
     "not_found",
   );
@@ -217,7 +217,7 @@ it("別タブを閉じ、改名し、別の人が座っても準備完了は残�
   const { room, owner } = await create();
   const a = await enter(room, owner);
   const tab = await enter(room, owner);
-  a.send(ready);
+  a.ready();
   await snapshots(a, tab);
   tab.socket.close(1000);
   await tab.closed(1000);
@@ -298,7 +298,7 @@ it("ホストが退室すると次の着席者が引き継ぎ、抽選後も本�
   expect(await rejection(returned, change)).toBe("not_host");
   b.send(change);
   await snapshots(b, returned);
-  await readyAll([b, returned], [], 1);
+  await readyAll([b, returned]);
 
   at(3_000);
   expect(await rejection(b, unready)).toBe("started");
@@ -390,7 +390,8 @@ it("Alarm が遅れても先手の持ち時間は全て残る", async () => {
 });
 
 it.each([
-  ["ready", '{"type":"ready","settingsVersion":"0"}'],
+  ["ready の版", '{"type":"ready","settingsVersion":"0","memberId":1}'],
+  ["ready の番号", '{"type":"ready","settingsVersion":0}'],
   ["changeSettings", '{"type":"changeSettings"}'],
   ["remove", '{"type":"remove","memberId":"2"}'],
 ])("形の誤った %s を4400で閉じる", async (_, data) => {
@@ -410,10 +411,10 @@ it("入室前の unready は4400で閉じる", async () => {
 
 it("秒読み中に最後の合図から90秒たつと準備完了が外れる", async () => {
   const { a, b, room, owner, stub } = await filled();
-  a.send(ready);
+  a.ready();
   await snapshots(a, b);
   at(88_000);
-  b.send(ready);
+  b.ready();
   const [countdown] = await snapshots(a, b);
   expect(countdown.startsAt).toBe(start + 91_000);
 
@@ -453,4 +454,41 @@ it("観戦者には待機中は spectator、開始後は started を先に返す
   expect(await rejection(observer, ready)).toBe("started");
   expect((await observer.snapshot()).match).not.toBeNull();
   expect(await rejection(observer, unready)).toBe("started");
+});
+
+it("席を外される前の画面から改名と準備完了が続けて届いても、対局は始まらない", async () => {
+  const { a, b, remove } = await filled();
+  a.ready();
+  await a.snapshot();
+  a.send(remove);
+  await a.snapshot();
+
+  b.send({ type: "sit", profile: { ...profile, name: "次郎" } });
+  b.ready();
+
+  expect(await a.snapshot()).toMatchObject({
+    startsAt: null,
+    players: [{ ready: true }, { ready: false }],
+  });
+  for (const you of [1, "spectator", 1]) expect((await b.snapshot()).you).toBe(you);
+  expect(await b.message()).toEqual({
+    type: "rejected",
+    request: "ready",
+    reason: "seat_changed",
+  });
+});
+
+it("別のタブで座り直すと、前の席の画面からの準備完了を断る", async () => {
+  const { a, b, room, guest, remove } = await filled();
+  const tab = await enter(room, guest);
+  a.send(remove);
+  await snapshots(a, tab);
+  await seat(tab, a);
+
+  b.ready();
+  for (const you of ["spectator", 1]) expect((await b.snapshot()).you).toBe(you);
+  expect(await b.message()).toMatchObject({ type: "rejected", reason: "seat_changed" });
+
+  b.ready();
+  expect((await a.snapshot()).players[1].ready).toBe(true);
 });

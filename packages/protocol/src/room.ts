@@ -18,8 +18,12 @@ export interface CreateRoom {
 export type ClientMessage =
   | { readonly type: "enter"; readonly key: string }
   | { readonly type: "sit"; readonly profile: Profile }
-  /** 画面に出ていた版を送り、見ていない設定への同意を防ぐ。 */
-  | { readonly type: "ready"; readonly settingsVersion: number }
+  /** 画面に出ていた設定の版と自分の着席番号を送り、別の設定や、座り直した席への同意にしない。 */
+  | {
+      readonly type: "ready";
+      readonly settingsVersion: number;
+      readonly memberId: number;
+    }
   | { readonly type: "unready" }
   | { readonly type: "changeSettings"; readonly settings: unknown }
   | { readonly type: "remove"; readonly memberId: number }

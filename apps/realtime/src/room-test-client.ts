@@ -60,15 +60,11 @@ export async function enter(room: string, id = key()) {
 
 type Client = Awaited<ReturnType<typeof enter>>;
 
-export async function readyAll(
-  clients: readonly Client[],
-  witnesses: readonly Client[] = [],
-  settingsVersion = 0,
-) {
+export async function readyAll(clients: readonly Client[], witnesses: readonly Client[] = []) {
   const receivers = [...clients, ...witnesses];
   let snapshots: Snapshot[] = [];
   for (const client of clients) {
-    client.send({ type: "ready", settingsVersion });
+    client.ready();
     snapshots = await Promise.all(receivers.map((receiver) => receiver.snapshot()));
   }
   return snapshots;

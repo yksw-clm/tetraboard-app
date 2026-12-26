@@ -339,8 +339,9 @@ export class Room extends DurableObject {
       case "ready":
       case "unready": {
         if (player === undefined) return reject("spectator");
-        if (message.type === "ready" && message.settingsVersion !== room.settingsVersion) {
-          return reject("settings_changed");
+        if (message.type === "ready") {
+          if (message.memberId !== player.memberId) return reject("seat_changed");
+          if (message.settingsVersion !== room.settingsVersion) return reject("settings_changed");
         }
         const ready = message.type === "ready";
         if (player.ready === ready) return;

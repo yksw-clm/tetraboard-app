@@ -23,8 +23,11 @@ export function parseMessage(data: string | ArrayBuffer): Message | null {
     case "sit":
       return { type: "sit", profile: "profile" in input ? input.profile : undefined };
     case "ready":
-      return "settingsVersion" in input && typeof input.settingsVersion === "number"
-        ? { type: "ready", settingsVersion: input.settingsVersion }
+      return "settingsVersion" in input &&
+        typeof input.settingsVersion === "number" &&
+        "memberId" in input &&
+        typeof input.memberId === "number"
+        ? { type: "ready", settingsVersion: input.settingsVersion, memberId: input.memberId }
         : null;
     case "unready":
       return { type: "unready" };
