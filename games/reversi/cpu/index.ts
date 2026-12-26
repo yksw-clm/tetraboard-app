@@ -15,9 +15,13 @@ function choose(score: Scoring, noise: number): ChooseAction<ReversiTypes> {
   return ({ board, turn }, seat, random) => {
     if (turn?.seat !== seat) throw new Error("CPU の席に番がありません");
 
+    const moves = legalMoves(board, seat);
+    const corners = moves.filter((square) => cornerNeighbors.has(square));
+    const candidates = corners.length > 0 ? corners : moves;
+
     let best = null;
     let bestScore = -Infinity;
-    for (const square of legalMoves(board, seat)) {
+    for (const square of candidates) {
       const candidate = score(board, seat, square) + noise * random();
       if (candidate > bestScore) {
         best = { square };
@@ -32,13 +36,9 @@ export const reversiCpu: {
   readonly easy: ChooseAction<ReversiTypes>;
   readonly normal: ChooseAction<ReversiTypes>;
 } = {
-  easy: choose(
-    (board, seat, square) =>
-      (cornerNeighbors.has(square) ? 100 : 0) + flippedBy(board, seat, square).length,
-    4,
-  ),
+  easy: choose((board, seat, square) => flippedBy(board, seat, square).length, 4),
   normal: choose((board, seat, square) => {
-    let score = cornerNeighbors.has(square) ? 30 : 0;
+    let score = 0;
     for (const [corner, neighbors] of cornerNeighbors) {
       if (board[corner] === null && neighbors.includes(square)) score -= 8;
     }

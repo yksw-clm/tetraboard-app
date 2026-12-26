@@ -40,11 +40,27 @@ test.each(["easy", "normal"] as const)("%s は合法手だけで終局する", (
   for (const seed of [1, 42, 2026]) expect(play(seed, [level, level])).toHaveLength(2);
 });
 
-test.each([0, 1 - Number.EPSILON])("やさしいは角を取る (乱数 %s)", (edge) => {
+test.each([0, 1 - Number.EPSILON])("やさしいは角を取る (角以外への乱数 %s)", (edge) => {
   const view = position("......../......../.1..1.../..110..0/.000000./..0.0111/......1./........");
   const rival = legalMoves(view.board, 0).indexOf(8);
   expect(rival).toBeGreaterThanOrEqual(0);
   expect(reversiCpu.easy(view, 0, randomFor(rival, edge))).toEqual({ square: 63 });
+});
+
+test.each([0, 1 - Number.EPSILON])("ふつうは角を取る (角以外への乱数 %s)", (edge) => {
+  let state = opening;
+  for (const square of [26, 34, 41, 18, 20, 42, 44, 13, 25, 52, 53, 16, 45, 54, 49, 43, 6, 17]) {
+    const [{ seat, number }] = reversi.turns(state);
+    const step = act(reversi, state, { seat, turn: number, action: { square } }, context);
+    if (!step.ok) throw new Error(step.reason);
+    state = step.state;
+  }
+
+  expect(state.turn).toEqual({ seat: 0, number: 19 });
+  const view = reversi.view(state, 0);
+  const rival = legalMoves(view.board, 0).indexOf(21);
+  expect(rival).toBeGreaterThanOrEqual(0);
+  expect(reversiCpu.normal(view, 0, randomFor(rival, edge))).toEqual({ square: 63 });
 });
 
 test("ふつうは相手に角を渡す手を避ける", () => {
