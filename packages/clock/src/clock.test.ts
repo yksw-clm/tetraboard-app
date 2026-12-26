@@ -316,26 +316,6 @@ test.each([
   expect(clocks.map((clock) => clock.remainingMs)).toEqual(seats.map(() => [1250, 1000, 1000]));
 });
 
-test.each([increment, byoyomi])(
-  "操作や他席の離脱で同じ番を出し直すと元の時計に戻る (%j)",
-  (clock) => {
-    const { state } = start(clock);
-    const events = [noTurn, firstTurn];
-    const scripted = withClock<Types>({
-      ...game,
-      withdraw: (current, seat, reason, context) => [
-        ...game.withdraw(current, seat, reason, context),
-        ...events,
-      ],
-    });
-    const afterAction = checkScenes(state, playEvents(state, events));
-    const afterWithdraw = checkScenes(state, withdraw(scripted, state, 2, "left", at(250)));
-    const stopped = { remainingMs: [750, 1000, 1000], running: null };
-    expect(afterAction).toEqual([stopped, state.clock]);
-    expect(afterWithdraw).toEqual([state.clock, stopped, state.clock]);
-  },
-);
-
 test("開始時に番を知らせる出来事の前後も番と時計が一致する", () => {
   const scripted = withClock<Types>({ ...game, start: () => [marker, firstTurn, marker] });
   const settings = { clock: main, game: "test" } as const;

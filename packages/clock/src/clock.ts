@@ -110,17 +110,12 @@ export function withClock<T extends GameTypes>(game: Game<T>): Game<Clocked<T>> 
     });
 
     const periodMs = settings.type === "byoyomi" ? settings.periodMs : 0;
-    const incrementMs =
-      acted && settings.type === "increment" && !sameTurn(previous, scenes.at(-1)?.turn)
-        ? settings.incrementMs
-        : 0;
+    const incrementMs = acted && settings.type === "increment" ? settings.incrementMs : 0;
     const remainingMs = clock.remainingMs.map((ms, seat) =>
       seat === running?.seat ? Math.max(0, running.deadline - periodMs - now) + incrementMs : ms,
     );
     const clockFor = (turn: Turn | undefined): Clock => {
       if (turn === undefined) return { remainingMs, running: null };
-      // 番を消して出し直すゲームで、秒読みをやり直させない。
-      if (sameTurn(turn, previous)) return clock;
       const deadline = now + remainingMs[turn.seat] + periodMs;
       return { remainingMs, running: { seat: turn.seat, deadline } };
     };
