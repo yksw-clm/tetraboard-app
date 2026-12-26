@@ -18,6 +18,11 @@ export interface CreateRoom {
 export type ClientMessage =
   | { readonly type: "enter"; readonly key: string }
   | { readonly type: "sit"; readonly profile: Profile }
+  /** 画面に出ていた版を送り、見ていない設定への同意を防ぐ。 */
+  | { readonly type: "ready"; readonly settingsVersion: number }
+  | { readonly type: "unready" }
+  | { readonly type: "changeSettings"; readonly settings: unknown }
+  | { readonly type: "remove"; readonly memberId: number }
   | { readonly type: "act"; readonly turn: number; readonly action: unknown }
   | { readonly type: "resign" }
   /**
@@ -37,6 +42,9 @@ export interface Snapshot {
   readonly game: string;
   readonly settings: unknown;
   readonly seatCount: number;
+  readonly settingsVersion: number;
+  /** 秒読みの終了時刻。過ぎてもサーバーから対局が届くまで待つ。 */
+  readonly startsAt: number | null;
   readonly players: readonly PlayerView[];
   readonly you: Viewer;
   readonly match: {
@@ -47,6 +55,10 @@ export interface Snapshot {
 }
 
 export interface PlayerView {
+  /** 着席ごとの番号。席順が変わっても同じ人を指せる。 */
+  readonly memberId: number;
+  readonly host: boolean;
+  readonly ready: boolean;
   readonly profile: Profile;
   /** 退室済みの席は、本人が見に戻っても false。 */
   readonly connected: boolean;

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { exports } from "cloudflare:workers";
 import { afterEach, expect } from "vitest";
-import type { CreateRoom } from "@tetraboard/protocol";
+import type { CreateRoom, Snapshot } from "@tetraboard/protocol";
 import { listen } from "./socket-test-client.ts";
 
 const host = "https://example.test";
@@ -56,4 +56,42 @@ export async function enter(room: string, id = key()) {
   const client = await connect(room);
   client.send({ type: "enter", key: id });
   return { ...client, initial: await client.snapshot() };
+}
+
+type Client = Awaited<ReturnType<typeof enter>>;
+
+export async function readyAll(
+  clients: readonly Client[],
+  witnesses: readonly Client[] = [],
+  settingsVersion = 0,
+) {
+  const receivers = [...clients, ...witnesses];
+  let snapshots: Snapshot[] = [];
+  for (const client of clients) {
+    client.send({ type: "ready", settingsVersion });
+    snapshots = await Promise.all(receivers.map((receiver) => receiver.snapshot()));
+  }
+  return snapshots;
+}
+
+export async function startMatch(
+  clients: readonly Client[],
+  setNow: (now: number) => void,
+  witnesses: readonly Client[] = [],
+) {
+  const now = Date.now();
+  setNow(now - 3_000);
+  await readyAll(clients, witnesses);
+  setNow(now);
+  clients[0].send({ type: "unready" });
+  const rejection = { type: "rejected", request: "unready", reason: "started" };
+  expect(await clients[0].message()).toEqual(rejection);
+  const snapshots = await Promise.all(
+    [...clients, ...witnesses].map((client) => client.snapshot()),
+  );
+  for (const client of clients.slice(1)) {
+    client.send({ type: "unready" });
+    expect(await client.message()).toEqual(rejection);
+  }
+  return snapshots;
 }

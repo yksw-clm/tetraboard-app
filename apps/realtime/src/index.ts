@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { parseSettings } from "./match.ts";
 import { games } from "./games.ts";
 import { keyId } from "./key.ts";
 import { parseProfile } from "@tetraboard/protocol";
@@ -21,16 +22,10 @@ function parseCreate(input: unknown) {
     return null;
   }
 
-  const game = games[input.game];
-  const settings = game.parseSettings(input.settings);
+  const settings = parseSettings({ game: input.game, seatCount: input.seatCount }, input.settings);
   const id = keyId(input.key);
   const profile = parseProfile(input.profile);
-  if (
-    settings === null ||
-    id === null ||
-    profile === null ||
-    !game.seatCounts(settings).includes(input.seatCount)
-  ) {
+  if (settings === null || id === null || profile === null) {
     return null;
   }
   return { game: input.game, settings, seatCount: input.seatCount, players: [{ id, profile }] };

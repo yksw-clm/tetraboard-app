@@ -19,6 +19,15 @@ interface MatchInfo {
   readonly seatCount: number;
 }
 
+export function parseSettings(
+  info: Pick<MatchInfo, "game" | "seatCount">,
+  input: unknown,
+): unknown {
+  const game = games[info.game];
+  const settings = game.parseSettings(input);
+  return settings !== null && game.seatCounts(settings).includes(info.seatCount) ? settings : null;
+}
+
 type EventRow = {
   readonly seq: number;
   readonly at: number;

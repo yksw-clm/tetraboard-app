@@ -10,7 +10,16 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { ClientMessage, Snapshot } from "@tetraboard/protocol";
 import type { RoomInfo } from "./room-info.ts";
 import type { Room } from "./room.ts";
-import { connect, create, enter, key, profile, settings } from "./room-test-client.ts";
+import {
+  connect,
+  create,
+  enter,
+  key,
+  profile,
+  readyAll,
+  settings,
+  startMatch,
+} from "./room-test-client.ts";
 
 vi.mock("./games.ts", async (original) => {
   const { games } = await original<typeof import("./games.ts")>();
@@ -36,6 +45,11 @@ function freeze() {
   return vi.spyOn(Date, "now").mockReturnValue(startTime);
 }
 
+function clockSetter() {
+  const clock = vi.spyOn(Date, "now");
+  return (at: number) => clock.mockReturnValue(at);
+}
+
 function fixShuffle(value = 0xffff_ffff) {
   const fill = crypto.getRandomValues.bind(crypto);
   vi.spyOn(crypto, "getRandomValues").mockImplementation((array) => {
@@ -54,7 +68,8 @@ async function started(input?: Parameters<typeof create>[0]) {
   const second = await enter(room.room, guest);
   fixShuffle();
   second.send({ type: "sit", profile: opponent });
-  const views = await Promise.all([first.snapshot(), second.snapshot()]);
+  await Promise.all([first.snapshot(), second.snapshot()]);
+  const views = await startMatch([first, second], clockSetter());
   return { ...room, first, second, guest, views };
 }
 
@@ -109,21 +124,26 @@ it.each(["通常", "毎手休止", "途中で再起動"])("%sで同じ棋譜を�
   expect((await stored(stub)).alarm).toBe(heartbeatAlarm);
 });
 
-it.each([true, false])("全員がつながると始まり、名前も抽選した席へ移る (%s)", async (swapped) => {
-  const { room, owner } = await create();
-  const second = await enter(room);
-  second.send({ type: "sit", profile: opponent });
-  expect(await second.snapshot()).toMatchObject({ you: 1, match: null });
-  const witness = await enter(room);
-  fixShuffle(swapped ? 0 : 0xffff_ffff);
-  const first = await enter(room, owner);
-  const snapshot = await witness.snapshot();
-  expect(first.initial.you).toBe(swapped ? 1 : 0);
-  expect(first.initial.match?.turn).toBe(swapped ? null : 1);
-  expect(snapshot.players.map((player) => player.profile)).toEqual(
-    swapped ? [opponent, profile] : [profile, opponent],
-  );
-});
+it.each([true, false])(
+  "全員が準備完了になると始まり、名前も抽選した席へ移る (%s)",
+  async (swapped) => {
+    const { room, owner } = await create();
+    const second = await enter(room);
+    second.send({ type: "sit", profile: opponent });
+    expect(await second.snapshot()).toMatchObject({ you: 1, match: null });
+    const witness = await enter(room);
+    fixShuffle(swapped ? 0 : 0xffff_ffff);
+    const first = await enter(room, owner);
+    await Promise.all([second.snapshot(), witness.snapshot()]);
+    expect(first.initial.match).toBeNull();
+    const [startedFirst, , snapshot] = await startMatch([first, second], clockSetter(), [witness]);
+    expect(startedFirst.you).toBe(swapped ? 1 : 0);
+    expect(startedFirst.match?.turn).toBe(swapped ? null : 1);
+    expect(snapshot.players.map((player) => player.profile)).toEqual(
+      swapped ? [opponent, profile] : [profile, opponent],
+    );
+  },
+);
 
 it("早い Alarm を設定し直し、遅れて複数回動いても一度だけ時間切れになる", async () => {
   const now = freeze();
@@ -334,63 +354,20 @@ it.each([move, { type: "resign" }, { type: "leave", started: true }] satisfies C
   },
 );
 
-it("着席と同時の開始を保存できないと、着席を取り消して座り直せる", async () => {
-  const { room, owner, stub } = await create();
-  const first = await enter(room, owner);
-  const guest = key();
-  const second = await enter(room, guest);
-  const before = await stored(stub);
-  await failInsert(stub, 1);
-  second.send({ type: "sit", profile: opponent });
-  await second.closed(1011);
-  await rejected(first, move, "not_playing");
-  expect(await stored(stub)).toEqual(before);
-
-  await allowInsert(stub);
-  const returned = await enter(room, guest);
-  expect(returned.initial).toMatchObject({ you: "spectator", match: null, players: [{ profile }] });
-  returned.send({ type: "sit", profile: opponent });
-  for (const snapshot of await Promise.all([first.snapshot(), returned.snapshot()])) {
-    expect(snapshot.match).not.toBeNull();
-  }
-});
-
-it("入室時の開始を保存できなくても席は残り、つなぎ直すと始まる", async () => {
-  const now = freeze();
-  const { room, owner, stub } = await create();
-  const second = await enter(room);
-  second.send({ type: "sit", profile: opponent });
-  expect(await second.snapshot()).toMatchObject({ you: 1, match: null });
-  const before = await stored(stub);
-  await failInsert(stub, 1);
-  const first = await connect(room);
-  now.mockReturnValue(startTime + 1);
-  first.send({ type: "enter", key: owner });
-  await first.closed(1011);
-  const after = await stored(stub);
-  expect(after.events).toEqual(before.events);
-  expect(after.room).toMatchObject({ started: false, players: [{ left: false }, { left: false }] });
-  expect(after.alarm).toBe(before.alarm);
-  expect((await second.snapshot()).players[0].leavesAt).toBe(startTime + 300_001);
-  await rejected(second, move, "not_playing");
-
-  await allowInsert(stub);
-  const returned = await enter(room, owner);
-  expect(returned.initial.match).not.toBeNull();
-  expect((await second.snapshot()).match).not.toBeNull();
-});
-
 it("開始前の画面から送った退室を断り、確認後の退室で抜ける", async () => {
+  const now = freeze();
   const { room, owner, stub } = await create();
   const first = await enter(room, owner);
   const second = await enter(room);
   fixShuffle();
   second.send({ type: "sit", profile: opponent });
-  // 次の送信の前に着席の処理が済んだことを別の接続で確かめる。
-  expect((await second.snapshot()).match).not.toBeNull();
+  await Promise.all([first.snapshot(), second.snapshot()]);
+  await readyAll([first, second]);
+  now.mockReturnValue(startTime + 3_000);
   first.send({ type: "leave", started: false });
-  expect((await first.snapshot()).match).not.toBeNull();
   expect(await first.message()).toEqual({ type: "rejected", request: "leave", reason: "started" });
+  expect((await first.snapshot()).match).not.toBeNull();
+  await second.snapshot();
   expect((await stored(stub)).events).toHaveLength(1);
 
   first.send({ type: "leave", started: true });
@@ -489,7 +466,8 @@ it("3席で1人だけ退室し、残った席の番と期限を保って対局�
   b.send({ type: "sit", profile: opponent });
   await Promise.all([a.snapshot(), b.snapshot(), c.snapshot()]);
   c.send({ type: "sit", profile });
-  const initial = await Promise.all([a.snapshot(), b.snapshot(), c.snapshot()]);
+  await Promise.all([a.snapshot(), b.snapshot(), c.snapshot()]);
+  const initial = await startMatch([a, b, c], clockSetter());
   c.send({ type: "act", turn: 1, action: "private choice" });
   expect((await c.snapshot()).match?.view).toMatchObject({ choice: "private choice" });
   const before = await stored(stub);

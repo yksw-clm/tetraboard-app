@@ -1,11 +1,20 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Context } from "@tetraboard/game-core";
-import { appendEvents, createEventsTable, Match, matchContext, type MatchChange } from "./match.ts";
+import {
+  appendEvents,
+  createEventsTable,
+  Match,
+  matchContext,
+  parseSettings,
+  type MatchChange,
+} from "./match.ts";
 import { parseMessage, type Message } from "./message.ts";
 import { parseProfile, type ServerMessage, type Snapshot } from "@tetraboard/protocol";
 import { shuffle } from "./random.ts";
 import {
   attend,
+  changeSettings,
+  hostOf,
   hasPlayers,
   leavesAt,
   nextLeave,
@@ -35,9 +44,16 @@ function send(socket: WebSocket, message: ServerMessage): void {
   }
 }
 
-type NewRoom = Omit<RoomInfo, "started" | "players" | "attendanceChangedAt"> & {
-  readonly players: readonly Omit<Player, "left" | "awaySince">[];
+type NewRoom = Pick<RoomInfo, "game" | "settings" | "seatCount"> & {
+  readonly players: readonly Pick<Player, "id" | "profile">[];
 };
+
+type WaitingMessage = Extract<
+  Message,
+  { type: "sit" | "ready" | "unready" | "changeSettings" | "remove" }
+>;
+type PlayingMessage = Exclude<Message, WaitingMessage | { type: "enter" }>;
+type Reject = (reason: string) => void;
 
 export class Room extends DurableObject {
   #room: RoomInfo | undefined;
@@ -81,7 +97,16 @@ export class Room extends DurableObject {
       ...room,
       started: false,
       attendanceChangedAt: now,
-      players: room.players.map((player) => ({ ...player, left: false, awaySince: now })),
+      settingsVersion: 0,
+      lastMemberId: room.players.length,
+      startsAt: null,
+      players: room.players.map((player, index) => ({
+        ...player,
+        memberId: index + 1,
+        ready: false,
+        left: false,
+        awaySince: now,
+      })),
     });
   }
 
@@ -120,7 +145,11 @@ export class Room extends DurableObject {
 
   #nextWake(room: RoomInfo, match: Match | undefined): number | null {
     const leave = nextLeave(room, match?.ended === false);
-    let at = Math.min(match?.deadline ?? Infinity, leave?.at ?? Infinity);
+    let at = Math.min(
+      match?.deadline ?? Infinity,
+      leave?.at ?? Infinity,
+      room.startsAt ?? Infinity,
+    );
     for (const [socket, member] of this.#connections()) {
       at = Math.min(at, this.#lastSeen(socket, member) + heartbeatTimeout);
     }
@@ -151,7 +180,11 @@ export class Room extends DurableObject {
 
     const seats = new Map(room.players.map(({ id }, seat) => [id, seat]));
     const playing = this.#match?.ended === false;
+    const host = hostOf(room);
     const players = room.players.map((player) => ({
+      memberId: player.memberId,
+      host: player === host,
+      ready: player.ready,
       profile: player.profile,
       connected: !player.left && player.awaySince === null,
       left: player.left,
@@ -163,6 +196,8 @@ export class Room extends DurableObject {
         type: "snapshot",
         game: room.game,
         settings: room.settings,
+        settingsVersion: room.settingsVersion,
+        startsAt: room.startsAt,
         seatCount: room.seatCount,
         players,
         you,
@@ -211,10 +246,20 @@ export class Room extends DurableObject {
       this.#expire(context, wallNow);
       const room = this.#room;
       if (room === undefined) return;
-      if (message.type === "enter") {
-        this.#startIfReady(room, context, wallNow);
-      } else if (member !== null) {
-        this.#handleMember(socket, message, member.id, room, context, wallNow);
+      if (message.type === "enter" || member === null) return;
+      const seat = room.players.findIndex((player) => player.id === member.id);
+      const reject: Reject = (reason) =>
+        send(socket, { type: "rejected", request: message.type, reason });
+      switch (message.type) {
+        case "sit":
+        case "ready":
+        case "unready":
+        case "changeSettings":
+        case "remove":
+          this.#handleWaiting(message, member.id, seat, room, wallNow, reject);
+          break;
+        default:
+          this.#handleMember(message, seat, room, context, wallNow, reject);
       }
     } catch (error) {
       console.error("Room WebSocket message processing failed", message.type, error);
@@ -225,16 +270,18 @@ export class Room extends DurableObject {
     }
   }
 
-  #startIfReady(room: RoomInfo, context: Context, wallNow: number): boolean {
-    if (room.started || room.players.length !== room.seatCount) return false;
-    if (!room.players.every(({ awaySince }) => awaySince === null)) return false;
-    const started = { ...withPlayers(room, shuffle(room.players), wallNow), started: true };
+  #start(room: RoomInfo, context: Context, wallNow: number): void {
+    const players = shuffle(room.players).map((player) => ({ ...player, ready: false }));
+    const started = withPlayers({ ...room, started: true }, players, wallNow);
     this.#save(started, Match.start(started, context));
-    return true;
   }
 
   #expire(context: Context, wallNow: number): void {
     for (let room = this.#room; room !== undefined; room = this.#room) {
+      if (room.startsAt !== null && room.startsAt <= wallNow) {
+        this.#start(room, context, wallNow);
+        continue;
+      }
       const match = this.#match;
       const leave = nextLeave(room, match?.ended === false);
       const deadline = match?.deadline ?? Infinity;
@@ -262,30 +309,78 @@ export class Room extends DurableObject {
     }
   }
 
-  #handleMember(
-    socket: WebSocket,
-    message: Exclude<Message, { type: "enter" }>,
+  #handleWaiting(
+    message: WaitingMessage,
     id: string,
+    seat: number,
+    room: RoomInfo,
+    now: number,
+    reject: Reject,
+  ): void {
+    if (room.started) return reject("started");
+    const player = room.players[seat];
+    switch (message.type) {
+      case "sit": {
+        const profile = parseProfile(message.profile);
+        if (profile === null) return reject("invalid_profile");
+        if (player === undefined && room.players.length >= room.seatCount) return reject("full");
+        const players = [...room.players];
+        if (player !== undefined) {
+          if (profile.name === player.profile.name && profile.icon === player.profile.icon) return;
+          players[seat] = { ...player, profile };
+        } else {
+          const memberId = room.lastMemberId + 1;
+          players.push({ id, profile, memberId, ready: false, left: false, awaySince: null });
+          room = { ...room, lastMemberId: memberId };
+        }
+        this.#save(withPlayers(room, players, now));
+        break;
+      }
+      case "ready":
+      case "unready": {
+        if (player === undefined) return reject("spectator");
+        if (message.type === "ready" && message.settingsVersion !== room.settingsVersion) {
+          return reject("settings_changed");
+        }
+        const ready = message.type === "ready";
+        if (player.ready === ready) return;
+        const players = [...room.players];
+        players[seat] = { ...player, ready };
+        this.#save(withPlayers(room, players, now));
+        break;
+      }
+      case "changeSettings": {
+        if (hostOf(room)?.id !== id) return reject("not_host");
+        const settings = parseSettings(room, message.settings);
+        if (settings === null) return reject("invalid_settings");
+        const updated = changeSettings(room, settings, now);
+        if (updated !== room) this.#save(updated);
+        break;
+      }
+      case "remove": {
+        if (hostOf(room)?.id !== id) return reject("not_host");
+        const target = room.players.find((candidate) => candidate.memberId === message.memberId);
+        if (target === undefined || target.id === id) return reject("not_found");
+        this.#save(
+          withPlayers(
+            room,
+            room.players.filter((candidate) => candidate !== target),
+            now,
+          ),
+        );
+        break;
+      }
+    }
+  }
+
+  #handleMember(
+    message: PlayingMessage,
+    seat: number,
     room: RoomInfo,
     context: Context,
     wallNow: number,
+    reject: Reject,
   ): void {
-    const seat = room.players.findIndex((player) => player.id === id);
-    const reject = (reason: string) =>
-      send(socket, { type: "rejected", request: message.type, reason });
-    if (message.type === "sit") {
-      if (room.started) return reject("started");
-      const profile = parseProfile(message.profile);
-      if (profile === null) return reject("invalid_profile");
-      if (seat < 0 && room.players.length >= room.seatCount) return reject("full");
-      const players = [...room.players];
-      players[seat < 0 ? players.length : seat] = { id, profile, left: false, awaySince: null };
-      const seated = withPlayers(room, players, wallNow);
-      // 着席だけを先に保存すると、開始の保存に失敗したとき満席のまま始まらない。
-      if (!this.#startIfReady(seated, context, wallNow)) this.#save(seated);
-      return;
-    }
-
     if (seat < 0) return reject("spectator");
     const player = room.players[seat];
     const match = this.#match;
