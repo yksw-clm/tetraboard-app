@@ -5,7 +5,7 @@
 ## 構成と依存の向き
 
 - `apps/`：デプロイする単位。`games/<ゲーム>/`：そのゲームの rules・cpu・ui。`packages/`：複数から使うもの。
-- 依存は apps → games → packages の一方向。apps 同士は import しない。
+- 依存は apps → games → packages の一方向。apps 同士、games 同士も import せず、共通部分は packages に置く。
 - packages に特定のゲームの知識を入れない。ゲーム名での分岐も入れない（lint では検出できない）。
 - フォルダ、パッケージ、層は、中身ができて必要になったときに作る。1か所からしか使わないものは packages に出さない。
 - パッケージ名は `@tetraboard/` で始め、`typecheck` スクリプトを置く。どちらかが欠けると `bun run check` の型検査から黙って外れる。

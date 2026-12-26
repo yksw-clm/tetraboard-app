@@ -7,6 +7,7 @@ import { definePlugin, defineRule, type ESTree } from "@oxlint/plugins";
 // ただしマークアップに直接書いた import()（{#await import(...)} など）は対象外。script に書くこと。
 
 // 前の層ほど上位。上位から下位への依存だけを許す。
+// packages 以外は同じ層どうしの依存も禁じ、共通部分は packages に置く。
 const layers = ["apps", "games", "packages"];
 
 type Package = { layer: string; dir: string };
@@ -29,7 +30,9 @@ function readPackageNames(cwd: string): Map<string, Package> {
 
 function violation(from: Package, to: Package): string | undefined {
   if (from.dir === to.dir) return undefined;
-  if (from.layer === "apps" && to.layer === "apps") return "apps 同士は import できません";
+  if (from.layer === to.layer && from.layer !== "packages") {
+    return `${from.layer} 同士は import できません`;
+  }
   if (layers.indexOf(to.layer) < layers.indexOf(from.layer)) {
     return `${from.layer} から ${to.layer} は import できません`;
   }

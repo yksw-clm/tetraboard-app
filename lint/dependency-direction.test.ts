@@ -25,7 +25,7 @@ function lint() {
 
 beforeEach(() => {
   workspace = mkdtempSync(join(tmpdir(), "dependency-direction-"));
-  for (const dir of ["apps/web", "apps/realtime", "games/shogi", "packages/ui"]) {
+  for (const dir of ["apps/web", "apps/realtime", "games/shogi", "games/go", "packages/ui"]) {
     write(`${dir}/package.json`, JSON.stringify({ name: `@example/${dir.split("/")[1]}` }));
   }
 });
@@ -43,6 +43,8 @@ test.each([
     "apps/web/src/A.svelte",
     '<script lang="ts">import type { A } from "@example/realtime"; let a: A = 1;</script>{a}',
   ],
+  ["games → 別の games", "games/shogi/a.ts", 'export { a } from "@example/go";'],
+  ["games → 別の games の相対パス", "games/shogi/a.ts", 'export { a } from "../go/a";'],
   ["games → apps", "games/shogi/a.ts", 'export { a } from "@example/web";'],
   ["packages → apps", "packages/ui/a.ts", 'export { a } from "@example/web";'],
   ["packages → games", "packages/ui/a.ts", 'export { a } from "@example/shogi";'],
@@ -56,6 +58,7 @@ test.each([
 test("許可した依存と外部パッケージは通す", () => {
   write("apps/web/src/a.ts", 'export { a } from "@example/shogi";\nexport { b } from "./b";');
   write("apps/web/src/b.ts", 'export { b } from "@example/ui";\nexport { c } from "svelte";');
-  write("games/shogi/a.ts", 'export { a } from "@example/ui";');
+  write("games/shogi/ui/a.ts", 'export { a } from "@example/ui";\nexport { b } from "../rules/b";');
+  write("games/shogi/rules/b.ts", 'export { b } from "@example/shogi/c";');
   expect(lint()).toMatchObject({ status: 0 });
 });
