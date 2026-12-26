@@ -6,6 +6,8 @@ packages:
 catalog:
   # TypeScript 7 は svelte-check の対応がまだ実験的なので、リポジトリ全体で 6 系を使う。
   typescript: ^6.0.3
+  vite: ^8.4.6
+  vitest: ^5.1.2
 
 # 既定のままだと、公開直後の版しか条件に合わないときに、除外リストへ自動で足して入れる。その場合は失敗させる。
 minimumReleaseAgeStrict: true

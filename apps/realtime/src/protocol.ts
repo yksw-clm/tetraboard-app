@@ -1,0 +1,42 @@
+import type { Viewer } from "@tetraboard/game-core";
+
+export interface Profile {
+  readonly name: string;
+  readonly icon: string;
+}
+
+export const NAME_MAX = 12;
+
+export interface CreateRoom {
+  readonly game: string;
+  readonly settings: unknown;
+  readonly seatCount: number;
+  readonly key: string;
+  readonly profile: Profile;
+}
+
+export type ClientMessage =
+  | { readonly type: "enter"; readonly key: string }
+  | { readonly type: "sit"; readonly profile: Profile }
+  | { readonly type: "leave" };
+
+export type ServerMessage =
+  | Snapshot
+  | { readonly type: "rejected"; readonly request: ClientMessage["type"]; readonly reason: string };
+
+export interface Snapshot {
+  readonly type: "snapshot";
+  readonly now: number;
+  readonly game: string;
+  readonly settings: unknown;
+  readonly seatCount: number;
+  readonly players: readonly PlayerView[];
+  readonly you: Viewer;
+  readonly match: { readonly view: unknown; readonly turn: number | null } | null;
+}
+
+export interface PlayerView {
+  readonly profile: Profile;
+  readonly connected: boolean;
+  readonly leavesAt: number | null;
+}
