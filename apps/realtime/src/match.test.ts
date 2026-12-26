@@ -19,6 +19,7 @@ import {
   readyAll,
   settings,
   startMatch,
+  startedSnapshot,
 } from "./room-test-client.ts";
 
 vi.mock("./games.ts", async (original) => {
@@ -365,8 +366,7 @@ it("開始前の画面から送った退室を断り、確認後の退室で抜�
   await readyAll([first, second]);
   now.mockReturnValue(startTime + 3_000);
   first.send({ type: "leave", started: false });
-  expect(await first.message()).toEqual({ type: "rejected", request: "leave", reason: "started" });
-  expect((await first.snapshot()).match).not.toBeNull();
+  expect((await startedSnapshot(first, "leave")).match).not.toBeNull();
   await second.snapshot();
   expect((await stored(stub)).events).toHaveLength(1);
 

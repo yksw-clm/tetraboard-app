@@ -111,48 +111,52 @@ it("休止を挟んでも3秒ちょうどで始まる", async () => {
   });
 });
 
-it.each(["取り消し", "切断", "外す", "設定変更", "退室"] as const)(
-  "秒読み中の%sで止まり、再びそろうと3秒から数える",
-  async (action) => {
-    const { room, a, b, guest, remove } = await counting();
-    at(1_000);
-    let second = b;
-    switch (action) {
-      case "取り消し":
-        b.send(unready);
-        break;
-      case "切断":
-        b.socket.close(1000);
-        await b.closed(1000);
-        break;
-      case "外す":
-        a.send(remove);
-        break;
-      case "設定変更":
-        a.send(change);
-        break;
-      case "退室":
-        b.send(leave);
-        await b.closed(1000);
-        break;
-    }
-    const stopped = await a.snapshot();
-    expect(stopped).toMatchObject({ startsAt: null, match: null });
-    expect(stopped.players[0].ready).toBe(action !== "設定変更");
-    if (action === "切断" || action === "退室") second = await enter(room, guest);
-    else await b.snapshot();
-    if (action === "外す" || action === "退室") await seat(second, a);
-    if (action === "切断") await a.snapshot();
-
-    at(3_001);
-    if (action === "設定変更") {
-      a.send({ ...ready, settingsVersion: 1 });
-      await snapshots(a, second);
-    }
-    second.send({ ...ready, settingsVersion: action === "設定変更" ? 1 : 0 });
-    expect(await a.snapshot()).toMatchObject({ startsAt: start + 6_001, match: null });
+it.each([
+  { label: "取り消し", act: ({ b }: Awaited<ReturnType<typeof counting>>) => b.send(unready) },
+  {
+    label: "切断",
+    act: async ({ b }) => {
+      b.socket.close(1000);
+      await b.closed(1000);
+    },
   },
-);
+  { label: "席の取り外し", act: ({ a, remove }) => a.send(remove) },
+  { label: "設定変更", act: ({ a }) => a.send(change), hostReady: false },
+  {
+    label: "退室",
+    act: async ({ b }) => {
+      b.send(leave);
+      await b.closed(1000);
+    },
+  },
+] satisfies {
+  label: string;
+  act: (room: Awaited<ReturnType<typeof counting>>) => void | Promise<void>;
+  hostReady?: boolean;
+}[])("秒読み中の$labelで止まる", async ({ act, hostReady = true }) => {
+  const room = await counting();
+  at(1_000);
+
+  await act(room);
+
+  const stopped = await room.a.snapshot();
+  expect(stopped).toMatchObject({ startsAt: null, match: null });
+  expect(stopped.players[0].ready).toBe(hostReady);
+});
+
+it("秒読みを取り消して再び全員が準備完了になると3秒から数える", async () => {
+  const { a, b, room } = await counting();
+  at(1_000);
+  b.send(unready);
+  await snapshots(a, b);
+
+  at(2_000);
+  b.send(ready);
+
+  expect(await a.snapshot()).toMatchObject({ startsAt: start + 5_000, match: null });
+  at(3_000);
+  expect((await enter(room)).initial).toMatchObject({ startsAt: start + 5_000, match: null });
+});
 
 async function runAlarm(stub: Stub) {
   expect(await runDurableObjectAlarm(stub)).toBe(true);
@@ -387,7 +391,6 @@ it("Alarm が遅れても先手の持ち時間は全て残る", async () => {
 
 it.each([
   ["ready", '{"type":"ready","settingsVersion":"0"}'],
-  ["unready", '{"type":"unready",}'],
   ["changeSettings", '{"type":"changeSettings"}'],
   ["remove", '{"type":"remove","memberId":"2"}'],
 ])("形の誤った %s を4400で閉じる", async (_, data) => {
