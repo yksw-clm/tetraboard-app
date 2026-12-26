@@ -16,6 +16,21 @@ test.each([
     "value-type-custom-property-required-list",
   ],
   [
+    "文字サイズのキーワード",
+    "<style>p { font-size: large; }</style>",
+    "declaration-property-value-allowed-list",
+  ],
+  [
+    "文字サイズの割合",
+    "<style>p { font-size: 110%; }</style>",
+    "declaration-property-value-allowed-list",
+  ],
+  [
+    "色のフォールバック",
+    "<style>p { color: var(--color-text, #123456); }</style>",
+    "declaration-property-value-disallowed-list",
+  ],
+  [
     "余白の直書き",
     "<style>p { margin: 13px; }</style>",
     "value-type-custom-property-required-list",
@@ -67,6 +82,12 @@ test("役割に合うトークンと部品固有の寸法を使うと通る", as
           border-radius: var(--radius-panel);
           box-shadow: var(--shadow-panel);
           transition-duration: var(--duration-fast);
+        }
+        svg {
+          margin: 0;
+          background: transparent;
+          fill: currentColor;
+          font: inherit;
         }
       </style>
     `,

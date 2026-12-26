@@ -11,7 +11,6 @@
 }
 
 body {
-  /* stylelint-disable-next-line value-type-custom-property-required-list -- ブラウザ既定の余白を消すため、余白の尺度に依存しない。 */
   margin: 0;
   font-family: var(--font-body);
   color: var(--color-text);

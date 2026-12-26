@@ -1,6 +1,7 @@
 export default {
   referenceFiles: ["packages/design/tokens.css"],
   reportDescriptionlessDisables: true,
+  reportNeedlessDisables: true,
   overrides: [
     { files: ["**/*.svelte"], customSyntax: "postcss-html" },
     {
@@ -15,6 +16,7 @@ export default {
     "value-type-custom-property-required-list": [
       ["color", "length", "time"],
       {
+        ignoreValues: ["0", "transparent", "currentColor"],
         ignoreProperties: {
           length: [
             "/^(min-|max-)?(width|height|inline-size|block-size)$/",
@@ -32,6 +34,13 @@ export default {
       "font-size": ["/^--text-/"],
       "/color$/": ["/^--(color|stone)-/"],
     },
-    "declaration-property-value-allowed-list": { "font-weight": ["/^var\\(--weight-/", "inherit"] },
+    "declaration-property-value-allowed-list": {
+      "font-weight": ["/^var\\(--weight-/", "inherit"],
+      "font-size": ["/^var\\(--text-[\\w-]+\\)$/", "inherit"],
+      font: ["inherit"],
+    },
+    "declaration-property-value-disallowed-list": {
+      "/.+/": ["/var\\(\\s*--[\\w-]+\\s*,/"],
+    },
   },
 };
