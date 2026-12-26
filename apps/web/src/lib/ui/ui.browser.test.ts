@@ -322,7 +322,8 @@ test("幅の狭い2人用と四人用のカードでも名前と石数が収ま�
     const size = () =>
       longName.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
     const original = await size();
-    await page.setViewportSize({ width: 320, height: 740 });
+    // 端末の書体が細くても、表示サイズの復元を試すために名前を縮める。
+    await page.setViewportSize({ width: 220, height: 740 });
     await expect.poll(size).toBeLessThan(original);
     await page.setViewportSize({ width: 360, height: 740 });
     await expect.poll(size).toBe(original);
