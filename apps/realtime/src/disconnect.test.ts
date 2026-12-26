@@ -466,6 +466,24 @@ it("開始前に別の席が着席しても、作った人の退室期限は延�
   expect(snapshot.players[0]).toMatchObject({ connected: false, leavesAt: start + 300_000 });
 });
 
+it("開始前も、期限後に Alarm より先に本人が戻ると席とホストを保つ", async () => {
+  const { room, owner } = await create();
+  const a = await enter(room, owner);
+  const b = await enter(room);
+  b.send({ type: "sit", profile });
+  await Promise.all([a.snapshot(), b.snapshot()]);
+  await close(a, b);
+  at(300_001);
+
+  const returned = await enter(room, owner);
+
+  expect(returned.initial).toMatchObject({
+    you: 0,
+    match: null,
+    players: [{ host: true, connected: true, leavesAt: null }, { host: false }],
+  });
+});
+
 it("本物の ping への自動応答で接続が維持される", async () => {
   const { room, owner, stub } = await create();
   at(-60_000);
