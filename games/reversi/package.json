@@ -9,6 +9,7 @@
     "typecheck": "tsc"
   },
   "dependencies": {
+    "@tetraboard/flip-board": "workspace:*",
     "@tetraboard/game-core": "workspace:*"
   },
   "devDependencies": {
