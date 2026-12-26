@@ -118,7 +118,7 @@ test("初回の全体を10秒待って接続を捨てる", () => {
   expect(sockets).toHaveLength(2);
 });
 
-test("20秒ごとの合図に通信が5秒返らないと接続し直す", () => {
+test("全体を受信しても pong が5秒以内に届かなければ接続し直す", () => {
   const { socket, receive } = connect();
   socket.open();
   socket.receive();
@@ -130,7 +130,7 @@ test("20秒ごとの合図に通信が5秒返らないと接続し直す", () =>
   expect(receive).toHaveBeenCalledTimes(1);
   vi.advanceTimersByTime(20_000);
   socket.receive();
-  vi.advanceTimersByTime(20_000);
+  expect(receive).toHaveBeenCalledTimes(2);
   vi.advanceTimersByTime(4_999);
   expect(socket.readyState).toBe(Socket.OPEN);
   vi.advanceTimersByTime(1);
@@ -185,7 +185,7 @@ test.each([
   vi.advanceTimersByTime(60_000);
   expect(status).toHaveBeenLastCalledWith(terminal);
   expect(sockets).toHaveLength(1);
-  await expect(connection.reconnect()).resolves.toBe(false);
+  await expect(connection.reconnect()).resolves.toBeNull();
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -220,11 +220,22 @@ test("手動のつなぎ直しは古い接続を捨て、新しい接続が開�
   expect(status).toHaveBeenLastCalledWith("reconnecting");
 
   sockets[1].open();
-  await expect(opened).resolves.toBe(true);
+  const manual = (await opened)!;
   expect(sockets[1].sent).toEqual([enter]);
   expect(status).toHaveBeenLastCalledWith("reconnecting");
   sockets[1].receive();
+  await expect(manual.ready).resolves.toBe(true);
+  expect(receive).toHaveBeenCalledExactlyOnceWith(snapshot);
   expect(status).toHaveBeenLastCalledWith("open");
+  expect(manual.send(ready)).toBe(true);
+  expect(sockets[1].sent).toEqual([enter, JSON.stringify(ready)]);
+
+  sockets[1].close(1006);
+  vi.advanceTimersByTime(500);
+  sockets[2].open();
+  sockets[2].receive();
+  expect(manual.send(ready)).toBe(false);
+  expect(sockets[2].sent).toEqual([enter]);
 });
 
 test.each(["timeout", "disconnect"])(
@@ -234,7 +245,7 @@ test.each(["timeout", "disconnect"])(
     const opened = connection.reconnect();
     if (failure === "timeout") vi.advanceTimersByTime(10_000);
     else sockets[1].close(1006);
-    await expect(opened).resolves.toBe(false);
+    await expect(opened).resolves.toBeNull();
     vi.advanceTimersByTime(500);
     sockets[2].open();
     expect(sockets[2].sent).toEqual([enter]);
@@ -246,7 +257,7 @@ test("close で接続・イベント・時計を片付け、開くのを待つ�
   const opened = connection.reconnect();
   const current = sockets[1];
   connection.close();
-  await expect(opened).resolves.toBe(false);
+  await expect(opened).resolves.toBeNull();
   expect(current.readyState).toBe(3);
   expect(vi.getTimerCount()).toBe(0);
   status.mockClear();
@@ -260,25 +271,62 @@ test("close で接続・イベント・時計を片付け、開くのを待つ�
   expect(status).not.toHaveBeenCalled();
 });
 
-test.each([
-  ["切断", (socket: Socket) => socket.close(1006)],
-  ["時間切れ", () => vi.advanceTimersByTime(10_000)],
-])(
-  "手動の接続が開いても全体の前に%sしたら、再接続を再通知する",
-  async (_failure, loseConnection) => {
+test.each(["切断", "時間切れ", "4404", "再度の reconnect", "close"])(
+  "全体の前に %s で手動の接続を失ったら、その接続からは送れない",
+  async (failure) => {
     const { connection, status, receive } = connect();
     const opened = connection.reconnect();
-    const manual = sockets[1];
-    manual.open();
-    await expect(opened).resolves.toBe(true);
-    expect(status.mock.calls).toEqual([["connecting"], ["reconnecting"]]);
+    sockets[1].open();
+    const manual = (await opened)!;
 
-    loseConnection(manual);
+    switch (failure) {
+      case "切断":
+        sockets[1].close(1006);
+        break;
+      case "時間切れ":
+        vi.advanceTimersByTime(10_000);
+        break;
+      case "4404":
+        sockets[1].close(4404);
+        break;
+      case "再度の reconnect":
+        void connection.reconnect();
+        break;
+      case "close":
+        connection.close();
+        break;
+    }
 
-    expect(status.mock.calls).toEqual([["connecting"], ["reconnecting"], ["reconnecting"]]);
+    await expect(manual.ready).resolves.toBe(false);
+    expect(manual.send(ready)).toBe(false);
+    expect(sockets[1].sent).toEqual([enter]);
     expect(receive).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(500);
+    const retries = failure !== "4404" && failure !== "close";
+    const states =
+      failure === "4404" ? ["connecting", "reconnecting", "gone"] : ["connecting", "reconnecting"];
+    expect(status.mock.calls.map(([value]) => value)).toEqual(states);
+    expect(sockets).toHaveLength(retries ? 3 : 2);
+    const next = sockets.at(2);
+    next?.open();
+    next?.receive();
+    expect(manual.send(ready)).toBe(false);
+    expect(next?.sent).toEqual(retries ? [enter] : undefined);
   },
 );
+
+test("最初の全体を receive に渡し終える前に閉じたら ready は false", async () => {
+  const { connection, receive } = connect();
+  const opened = connection.reconnect();
+  sockets[1].open();
+  const manual = (await opened)!;
+  receive.mockImplementationOnce(() => connection.close());
+
+  sockets[1].receive();
+
+  await expect(manual.ready).resolves.toBe(false);
+});
 
 test("合図の応答を待つ間に切れても、その期限に次の接続は閉じない", () => {
   const { connection, socket } = connect();
@@ -308,13 +356,15 @@ test("再試行を待つ間に close したら新しい接続を開かない", (
   expect(sockets).toHaveLength(1);
 });
 
-test("WebSocket が開いても全体の前は操作を送れない", () => {
-  const { connection, socket } = connect();
+test("WebSocket が開いても全体の前は操作を送れない", async () => {
+  const { connection } = connect();
+  const opened = connection.reconnect();
+  const socket = sockets[1];
   socket.open();
+  const manual = (await opened)!;
 
-  const sent = connection.send(ready);
-
-  expect(sent).toBe(false);
+  expect(connection.send(ready)).toBe(false);
+  expect(manual.send(ready)).toBe(false);
   expect(socket.sent).toEqual([enter]);
 });
 

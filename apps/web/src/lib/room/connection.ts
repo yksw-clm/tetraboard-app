@@ -8,10 +8,17 @@ export type ConnectionStatus =
   | "gone"
   | "outdated";
 
+/** 手動で開いた1本に操作を結び付け、別の接続に着席を持ち越さない。 */
+export interface OpenedConnection {
+  /** 最初の全体を receive に渡し終えたら true。それより前に接続を失えば false。 */
+  readonly ready: Promise<boolean>;
+  send(message: Exclude<ClientMessage, { type: "enter" }>): boolean;
+}
+
 export interface RoomConnection {
   /** 接続できていない間の操作を持ち越すと、古い席や設定に対して送ることになる。 */
   send(message: Exclude<ClientMessage, { type: "enter" }>): boolean;
-  reconnect(): Promise<boolean>;
+  reconnect(): Promise<OpenedConnection | null>;
   close(): void;
 }
 
@@ -27,7 +34,9 @@ export function connectRoom(options: {
   let status: ConnectionStatus | undefined;
   let retryDelay = 500;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
-  let current: { socket: WebSocket; ping(): void; dispose(): void } | undefined;
+  let current:
+    | { socket: WebSocket; send: RoomConnection["send"]; ping(): void; dispose(): void }
+    | undefined;
 
   function publish(next: ConnectionStatus) {
     if (status === next) return;
@@ -48,18 +57,17 @@ export function connectRoom(options: {
     const delay = retryDelay * (0.75 + Math.random() * 0.5);
     retryDelay = Math.min(retryDelay * 2, 8_000);
     retryTimer = setTimeout(() => start(), delay);
-    // 手動で開いた接続を全体の前に失ったら、次の接続に着席を持ち越さないよう知らせる。
-    status = "reconnecting";
-    options.status(status);
+    publish("reconnecting");
   }
 
-  function start(opened?: (ok: boolean) => void) {
+  function start(opened?: (connection: OpenedConnection | null) => void) {
     clearTimeout(retryTimer);
     current?.dispose();
 
     const socket = new WebSocket(url);
     const listeners = new AbortController();
     const listenerOptions = { signal: listeners.signal };
+    const ready = opened && Promise.withResolvers<boolean>();
     let waitingForSnapshot = true;
     const snapshotTimer = setTimeout(retry, 10_000);
     let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -71,15 +79,25 @@ export function connectRoom(options: {
       responseTimer ??= setTimeout(retry, 5_000);
     }
 
+    const send: RoomConnection["send"] = (message) => {
+      if (status !== "open" || current?.socket !== socket || socket.readyState !== WebSocket.OPEN) {
+        return false;
+      }
+      socket.send(JSON.stringify(message));
+      return true;
+    };
+
     current = {
       socket,
+      send,
       ping,
       dispose() {
         listeners.abort();
         clearTimeout(snapshotTimer);
         clearInterval(heartbeat);
         clearTimeout(responseTimer);
-        opened?.(false);
+        opened?.(null);
+        ready?.resolve(false);
         socket.close();
       },
     };
@@ -88,7 +106,7 @@ export function connectRoom(options: {
       "open",
       () => {
         socket.send(JSON.stringify({ type: "enter" } satisfies ClientMessage));
-        opened?.(true);
+        if (ready) opened?.({ ready: ready.promise, send });
         opened = undefined;
         heartbeat = setInterval(ping, 20_000);
       },
@@ -98,16 +116,20 @@ export function connectRoom(options: {
     socket.addEventListener(
       "message",
       ({ data }) => {
-        clearTimeout(responseTimer);
-        responseTimer = undefined;
-        if (data === "pong" || typeof data !== "string") return;
+        if (data === "pong") {
+          clearTimeout(responseTimer);
+          responseTimer = undefined;
+          return;
+        }
+        if (typeof data !== "string") return;
         let message: ServerMessage | null;
         try {
           message = JSON.parse(data) as ServerMessage | null;
         } catch {
           return;
         }
-        if (message?.type === "snapshot" && waitingForSnapshot) {
+        const firstSnapshot = message?.type === "snapshot" && waitingForSnapshot;
+        if (firstSnapshot) {
           waitingForSnapshot = false;
           clearTimeout(snapshotTimer);
           retryDelay = 500;
@@ -118,6 +140,7 @@ export function connectRoom(options: {
           (message?.type === "snapshot" || message?.type === "rejected")
         ) {
           options.receive(message);
+          if (firstSnapshot) ready?.resolve(true);
         }
       },
       listenerOptions,
@@ -158,13 +181,11 @@ export function connectRoom(options: {
   start();
   return {
     send(message) {
-      if (status !== "open" || current?.socket.readyState !== WebSocket.OPEN) return false;
-      current.socket.send(JSON.stringify(message));
-      return true;
+      return current?.send(message) ?? false;
     },
     reconnect() {
-      if (events.signal.aborted) return Promise.resolve(false);
-      return new Promise<boolean>((resolve) => start(resolve));
+      if (events.signal.aborted) return Promise.resolve(null);
+      return new Promise<OpenedConnection | null>((resolve) => start(resolve));
     },
     close,
   };
