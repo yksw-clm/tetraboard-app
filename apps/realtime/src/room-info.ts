@@ -27,12 +27,22 @@ function hasConnectedPlayer(players: readonly Player[]): boolean {
   return players.some(({ left, awaySince }) => !left && awaySince === null);
 }
 
-export function withPlayers(room: RoomInfo, players: readonly Player[], now: number): RoomInfo {
-  const changed = hasConnectedPlayer(room.players) !== hasConnectedPlayer(players);
+export function withPlayers(
+  room: RoomInfo,
+  players: readonly Player[],
+  now: number,
+  ended = false,
+): RoomInfo {
+  const changed = !ended && hasConnectedPlayer(room.players) !== hasConnectedPlayer(players);
   return { ...room, players, attendanceChangedAt: changed ? now : room.attendanceChangedAt };
 }
 
-export function attend(room: RoomInfo, present: ReadonlySet<string>, now: number): RoomInfo {
+export function attend(
+  room: RoomInfo,
+  present: ReadonlySet<string>,
+  now: number,
+  ended = false,
+): RoomInfo {
   const players = room.players.map((player) => {
     if (player.left) return player;
     const awaySince = present.has(player.id) ? null : (player.awaySince ?? now);
@@ -40,25 +50,13 @@ export function attend(room: RoomInfo, present: ReadonlySet<string>, now: number
   });
   return players.every((player, seat) => player === room.players[seat])
     ? room
-    : withPlayers(room, players, now);
-}
-
-export function preserveLeaveGrace(room: RoomInfo, attendanceChangedAt: number): RoomInfo {
-  const players = room.players.map((player) => {
-    if (player.left || player.awaySince === null || player.awaySince >= attendanceChangedAt) {
-      return player;
-    }
-    return { ...player, awaySince: attendanceChangedAt };
-  });
-  return players.every((player, seat) => player === room.players[seat])
-    ? room
-    : { ...room, players };
+    : withPlayers(room, players, now, ended);
 }
 
 export function leavesAt(room: RoomInfo, player: Player, playing: boolean): number | null {
   if (player.left || player.awaySince === null) return null;
-  if (!room.started || !playing) return player.awaySince + unattendedGrace;
-  const grace = hasConnectedPlayer(room.players) ? attendedGrace : unattendedGrace;
+  if (!room.started) return player.awaySince + unattendedGrace;
+  const grace = playing && hasConnectedPlayer(room.players) ? attendedGrace : unattendedGrace;
   return Math.max(player.awaySince, room.attendanceChangedAt) + grace;
 }
 

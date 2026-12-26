@@ -690,3 +690,61 @@ it("再起動後に唯一戻った席が投了しても、切断中の席の退�
   await alarm(resumed);
   expect((await returned.snapshot()).players[0]).toMatchObject({ left: true, leavesAt: null });
 });
+
+it("脱落で終局したとき、切断中の別の席は自身の切断から5分で退室する", async () => {
+  const { a, b, c, stub } = await three(600_000);
+  await close(a, b);
+  await c.snapshot();
+  at(50_000);
+  const ongoing = await close(b, c);
+  at(55_000);
+  c.send({ type: "resign" });
+  await noSnapshot(c);
+  expect(ongoing.match?.view).toMatchObject({ game: { outcome: null } });
+  expect(ongoing.players[1].leavesAt).toBe(start + 110_000);
+
+  at(60_000);
+  await alarm(stub);
+
+  const ended = await c.snapshot();
+  expect(ended.match?.view).toMatchObject({ clock: { running: null } });
+  expect(ended.players[0].left).toBe(true);
+  expect(ended.players[1]).toMatchObject({ left: false, leavesAt: start + 350_000 });
+});
+
+it("終局後に1席だけが復帰して退室しても、ほかの席の期限は動かない", async () => {
+  const { a, b, c, room, guest } = await three(600_000);
+  a.send({ type: "resign" });
+  await Promise.all([a.snapshot(), b.snapshot(), c.snapshot()]);
+  b.send({ type: "resign" });
+  const [ended] = await Promise.all([a.snapshot(), b.snapshot(), c.snapshot()]);
+  expect(ended.match?.view).toMatchObject({ clock: { running: null } });
+
+  await close(a, b);
+  await c.snapshot();
+  at(50_000);
+  await close(b, c);
+  at(60_000);
+  const observer = await enter(room);
+  await close(c, observer);
+  at(100_000);
+  const returned = await enter(room, guest);
+  await observer.snapshot();
+  expect(returned.initial.players.map(({ leavesAt }) => leavesAt)).toEqual([
+    start + 300_000,
+    null,
+    start + 360_000,
+  ]);
+
+  at(110_000);
+  returned.send({ type: "leave", started: true });
+  await returned.closed(1000);
+
+  const snapshot = await observer.snapshot();
+  expect(snapshot.players.map(({ leavesAt }) => leavesAt)).toEqual([
+    start + 300_000,
+    null,
+    start + 360_000,
+  ]);
+  expect(snapshot.players[1].left).toBe(true);
+});

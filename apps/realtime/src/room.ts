@@ -10,7 +10,6 @@ import {
   hasPlayers,
   leavesAt,
   nextLeave,
-  preserveLeaveGrace,
   withPlayers,
   type Player,
   type RoomInfo,
@@ -58,16 +57,10 @@ export class Room extends DurableObject {
   #save(room: RoomInfo, change?: MatchChange): void {
     const { storage } = this.ctx;
     const match = change?.match ?? this.#match;
-    const previous = this.#room;
-    // 終局時だけ猶予の起点を切断中の席に引き継ぎ、以後は各席で数える。
-    const saved =
-      change?.match.ended === true && previous !== undefined && this.#match?.ended === false
-        ? preserveLeaveGrace(room, previous.attendanceChangedAt)
-        : room;
-    const active = hasPlayers(saved);
-    const deadline = active ? this.#nextWake(saved, match) : null;
+    const active = hasPlayers(room);
+    const deadline = active ? this.#nextWake(room, match) : null;
     storage.transactionSync(() => {
-      if (saved !== previous) storage.kv.put("room", saved);
+      if (room !== this.#room) storage.kv.put("room", room);
       if (this.#room === undefined) {
         createEventsTable(storage.sql);
       }
@@ -78,7 +71,7 @@ export class Room extends DurableObject {
         void storage.setAlarm(deadline);
       }
     });
-    this.#room = active ? saved : undefined;
+    this.#room = active ? room : undefined;
     this.#match = active ? match : undefined;
   }
 
@@ -147,7 +140,7 @@ export class Room extends DurableObject {
         stale.push(socket);
       }
     }
-    const updated = attend(room, present, wallNow);
+    const updated = attend(room, present, wallNow, this.#match?.ended);
     if (updated !== room) this.#save(updated);
     for (const socket of stale) this.#close(socket, 4408);
   }
@@ -333,7 +326,7 @@ export class Room extends DurableObject {
       const change = room.players[seat].left
         ? undefined
         : this.#match?.withdraw(seat, reason, context, dueAt);
-      this.#save(withPlayers(room, players, wallNow), change);
+      this.#save(withPlayers(room, players, wallNow, this.#match?.ended), change);
     } else {
       const players = room.players.filter((_, index) => index !== seat);
       if (players.length > 0) {
