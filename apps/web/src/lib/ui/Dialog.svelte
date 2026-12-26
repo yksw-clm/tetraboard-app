@@ -16,7 +16,10 @@
   $effect(() => {
     if (open) {
       closing = false;
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {
+        dialog.showModal();
+        dialog.focus();
+      }
     } else if (dialog.open) {
       let current = true;
       void finishClose(() => current);
@@ -48,6 +51,7 @@
 <dialog
   bind:this={dialog}
   aria-label={label}
+  tabindex="-1"
   class={{ sheet: placement === "sheet", closing }}
   oncancel={cancel}
 >

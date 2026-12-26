@@ -56,8 +56,11 @@ test("キーボードでルーム設定を編集し、Esc を続けて押して�
     const dialog = page.getByRole("dialog", { name: "ルームを作る" });
     await dialog.waitFor();
     const name = dialog.getByRole("textbox", { name: "ルーム名" });
-    await page.waitForFunction(() => document.activeElement?.matches("dialog input[type=text]"));
-    await page.keyboard.press("End");
+    expect(await dialog.evaluate((element) => element.matches(":focus"))).toBe(true);
+    await page.keyboard.press("Tab");
+    expect(await name.evaluate((element) => element.matches(":focus"))).toBe(true);
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("ArrowRight");
     await page.keyboard.type("2");
     expect(await name.inputValue()).toBe("ゲストの部屋2");
 
@@ -114,6 +117,8 @@ test("幅320pxのシートでは内容が長くても操作ボタンが見える
     await page.goto(url);
     await page.getByRole("button", { name: "ルームを作る窓を開く" }).click();
     const dialog = page.getByRole("dialog", { name: "ルームを作る" });
+    await dialog.waitFor();
+    expect(await dialog.evaluate((element) => element.matches(":focus"))).toBe(true);
     const bounds = await dialog.boundingBox();
     const action = await dialog.getByRole("button", { name: "閉じる" }).boundingBox();
     expect(bounds?.x).toBeGreaterThanOrEqual(0);

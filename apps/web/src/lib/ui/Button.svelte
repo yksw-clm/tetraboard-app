@@ -116,6 +116,9 @@
     background: var(--color-accent-hover);
     border-color: var(--color-accent-hover);
   }
+  button.danger:enabled:active {
+    background: var(--color-surface-pressed);
+  }
   button.lime:enabled:active {
     background: var(--color-lime-pressed);
     border-color: var(--color-lime-pressed);

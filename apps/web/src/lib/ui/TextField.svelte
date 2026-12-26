@@ -13,20 +13,27 @@
   );
 </script>
 
-<div class="field">
-  <label for={id}>{label}</label>
-  <input
-    {id}
-    type="text"
-    bind:value
-    aria-describedby={description}
-    aria-invalid={error ? true : undefined}
-  />
+<div class="text-field">
+  <div class="field">
+    <label for={id}>{label}</label>
+    <input
+      {id}
+      type="text"
+      bind:value
+      aria-describedby={description}
+      aria-invalid={error ? true : undefined}
+    />
+  </div>
+  {#if hint}<p id={`${id}-hint`}>{hint}</p>{/if}
+  {#if error}<p class="error" id={`${id}-error`}>{error}</p>{/if}
 </div>
-{#if hint}<p id={`${id}-hint`}>{hint}</p>{/if}
-{#if error}<p class="error" id={`${id}-error`}>{error}</p>{/if}
 
 <style>
+  .text-field {
+    display: grid;
+    gap: var(--space-3);
+    min-width: 0;
+  }
   .field {
     display: grid;
     gap: var(--space-1);
