@@ -1,7 +1,15 @@
 import { expect, it } from "vitest";
 import { parseProfile } from "./profile.ts";
 
-it.each(["👨‍👩‍👧‍👦", "🙋‍♀️", "👩🏽‍💻", "❤️", "🇯🇵"])("%s を一文字と数え、元の絵文字を返す", (emoji) => {
+it.each([
+  "👨‍👩‍👧‍👦",
+  "🙋‍♀️",
+  "👩🏽‍💻",
+  "❤️",
+  "🇯🇵",
+  "1️⃣",
+  "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
+])("%s を一文字と数え、元の絵文字を返す", (emoji) => {
   const profile = { name: "𠮷".repeat(9) + emoji, icon: "unknown-icon" };
   expect(parseProfile(profile)).toEqual(profile);
 });
@@ -14,6 +22,7 @@ it("名前を NFC にそろえ、空白を整えてから文字を数える", ()
 it.each([
   "𠮷".repeat(11),
   "👩‍💻".repeat(11),
+  "😀‍😀‍😀‍😀".repeat(3),
   "",
   "  ",
   "a\nb",

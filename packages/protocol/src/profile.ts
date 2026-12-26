@@ -6,9 +6,25 @@ export interface Profile {
 export const NAME_MAX = 10;
 
 const forbidden = /[\p{C}\p{Zl}\p{Zp}]/u;
-// 連結の回数に上限を設け、1文字として数える列が長くなりすぎないようにする。
-const emoji =
-  /\p{RI}\p{RI}|\p{ExtPict}(?:\uFE0F|\p{EMod})?(?:\u200D\p{ExtPict}(?:\uFE0F|\p{EMod})?){0,3}/gu;
+const sequences =
+  /\p{RI}\p{RI}|[0-9#*]\uFE0F\u20E3|\u{1F3F4}[\u{E0061}-\u{E007A}]+\u{E007F}|\p{ExtPict}(?:\uFE0F|\p{EMod})?(?:\u200D\p{ExtPict}(?:\uFE0F|\p{EMod})?){0,3}/gu;
+
+function rgiEmoji(): RegExp | null {
+  // Safari 16.4 などでは v フラグのリテラルを含むだけで画面のコードを読み込めなくなる。
+  try {
+    return new RegExp("^\\p{RGI_Emoji}$", "v");
+  } catch {
+    return null;
+  }
+}
+
+const oneEmoji = rgiEmoji();
+
+function countable(sequence: string): string {
+  if (oneEmoji?.test(sequence)) return "🐈";
+  const parts = sequence.replaceAll("\u200D", "");
+  return oneEmoji === null && !forbidden.test(parts) ? "🐈" : parts;
+}
 
 export function parseProfile(input: unknown): Profile | null {
   if (
@@ -23,10 +39,7 @@ export function parseProfile(input: unknown): Profile | null {
     return null;
   }
 
-  // ExtPict には未割り当ての文字も含まれるため、絵文字の中でも禁止文字の例外は連結子だけにする。
-  const counted = input.name.replace(emoji, (sequence) =>
-    forbidden.test(sequence.replaceAll("\u200D", "")) ? sequence : "🐈",
-  );
+  const counted = input.name.replace(sequences, countable);
   if (forbidden.test(counted)) return null;
 
   const name = input.name.normalize("NFC").trim().replace(/\s+/gu, " ");
