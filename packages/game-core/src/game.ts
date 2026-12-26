@@ -11,7 +11,7 @@ export type WithdrawReason = "resigned" | "left" | "disconnected";
 export interface Context {
   /** UNIX ミリ秒。1つの対局の中で前より小さくならない。 */
   readonly now: number;
-  /** 0 以上 1 未満。 */
+  /** 0 以上 1 未満。隠れた情報を推測されないよう、対局では予測できない乱数を渡す。 */
   readonly random: () => number;
 }
 
