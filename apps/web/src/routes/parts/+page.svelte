@@ -3,6 +3,7 @@
   import Button from "#lib/ui/Button.svelte";
   import Choice from "#lib/ui/Choice.svelte";
   import Dialog from "#lib/ui/Dialog.svelte";
+  import Cards from "./Cards.svelte";
   import TextField from "#lib/ui/TextField.svelte";
 
   const modes = [
@@ -124,6 +125,7 @@
       <Button variant="danger" onclick={() => (confirmOpen = false)}>投了する</Button>
     </div>
   </Dialog>
+  <Cards />
 </main>
 
 <style>

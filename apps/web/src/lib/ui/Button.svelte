@@ -30,8 +30,8 @@
 
   .primary {
     background: var(--color-accent);
-    border-color: var(--color-accent);
-    color: var(--color-surface);
+    border-color: var(--color-button-primary-line);
+    color: var(--color-accent-text);
   }
 
   .danger {
@@ -52,18 +52,18 @@
 
   .lime {
     background: var(--color-lime);
-    border-color: var(--color-lime);
+    border-color: var(--color-button-lime-line);
     color: var(--color-lime-text);
   }
 
   .outline {
     background: transparent;
     border: var(--line-chip) solid var(--color-band-line);
-    color: var(--color-surface);
+    color: var(--color-band-text);
   }
 
   :is(.lime, .outline):focus-visible {
-    outline-color: var(--color-surface);
+    outline-color: var(--color-band-focus);
   }
 
   .s {
@@ -95,14 +95,14 @@
     }
     button.primary:enabled:hover {
       background: var(--color-accent-hover);
-      border-color: var(--color-accent-hover);
+      border-color: var(--color-button-primary-active-line);
     }
     button.danger:enabled:hover {
       background: var(--color-danger-hover);
     }
     button.lime:enabled:hover {
       background: var(--color-lime-hover);
-      border-color: var(--color-lime-hover);
+      border-color: var(--color-button-lime-hover-line);
     }
     button.outline:enabled:hover {
       background: var(--color-band-hover);
@@ -114,14 +114,14 @@
   }
   button.primary:enabled:active {
     background: var(--color-accent-hover);
-    border-color: var(--color-accent-hover);
+    border-color: var(--color-button-primary-active-line);
   }
   button.danger:enabled:active {
     background: var(--color-surface-pressed);
   }
   button.lime:enabled:active {
     background: var(--color-lime-pressed);
-    border-color: var(--color-lime-pressed);
+    border-color: var(--color-button-lime-pressed-line);
   }
   button.outline:enabled:active {
     background: var(--color-band-pressed);

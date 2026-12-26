@@ -104,9 +104,9 @@
       transform var(--duration-fast) var(--ease-enter);
   }
   .pills input:checked + span {
-    border-color: var(--color-accent);
+    border-color: var(--color-choice-selected-line);
     background: var(--color-accent-soft);
-    color: var(--color-accent);
+    color: var(--color-accent-soft-text);
   }
   @media (hover: hover) and (pointer: fine) {
     .pills input:not(:checked):hover + span {
