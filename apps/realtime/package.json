@@ -1,0 +1,23 @@
+{
+  "name": "@tetraboard/realtime",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@tetraboard/clock": "workspace:*",
+    "@tetraboard/game-core": "workspace:*",
+    "@tetraboard/reversi": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.3",
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "cf": "^1.4.0",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}
