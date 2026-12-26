@@ -1,0 +1,17 @@
+{
+  "name": "@tetraboard/reversi",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./rules": "./rules/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@tetraboard/game-core": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  }
+}
