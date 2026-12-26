@@ -199,6 +199,10 @@ test.each([
       return state;
     });
 
+    // アニメーションを止めている間は、安全期限でも窓が閉じないようにする。
+    await page.evaluate(() => {
+      AbortSignal.timeout = () => new AbortController().signal;
+    });
     await page.keyboard.press(action);
     await expect.poll(() => closing.evaluate(({ paused }) => paused.length)).toBeGreaterThan(0);
     expect(await dialog.evaluate((element: HTMLDialogElement) => element.open)).toBe(true);

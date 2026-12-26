@@ -64,7 +64,7 @@
   />
   <div class="info">
     <div class="name" id={nameId}>
-      <FitText text={name} />
+      <FitText text={name} textClass="player-name-text" />
       {#if player?.type === "cpu"}<span class="level">{player.level}</span>{/if}
     </div>
     {#if turn || seat.type === "out" || clock}
@@ -141,7 +141,7 @@
     font-size: var(--text-xl);
     line-height: 1.1;
   }
-  .name :global(.content) {
+  .name :global(.player-name-text) {
     font-size: var(--text-l);
   }
   .ready .name {
@@ -211,7 +211,7 @@
     .card {
       max-width: 184px;
     }
-    .name :global(.content) {
+    .name :global(.player-name-text) {
       font-size: var(--text-m);
     }
     .clock {
@@ -229,7 +229,7 @@
     .ready .name {
       padding-inline-end: var(--space-2);
     }
-    .name :global(.content) {
+    .name :global(.player-name-text) {
       font-size: var(--text-xs);
     }
     .badge {

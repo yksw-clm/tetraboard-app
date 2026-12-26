@@ -1,5 +1,5 @@
 <script lang="ts">
-  let { text }: { text: string } = $props();
+  let { text, textClass }: { text: string; textClass?: string } = $props();
   let box: HTMLSpanElement;
   let content: HTMLSpanElement;
 
@@ -41,7 +41,9 @@
   });
 </script>
 
-<span class="box" bind:this={box}><span class="content" bind:this={content}>{text}</span></span>
+<span class="box" bind:this={box}>
+  <span class={["content", textClass]} bind:this={content}>{text}</span>
+</span>
 
 <style>
   .box {
