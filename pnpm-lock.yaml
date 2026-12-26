@@ -237,6 +237,16 @@ importers:
         specifier: ^8.4.6
         version: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)
 
+  games/reversi:
+    dependencies:
+      '@tetraboard/game-core':
+        specifier: workspace:*
+        version: link:../../packages/game-core
+    devDependencies:
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+
   packages/game-core:
     devDependencies:
       typescript:
