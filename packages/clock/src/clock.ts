@@ -1,4 +1,4 @@
-import type { Game, GameTypes, Seat } from "@tetraboard/game-core";
+import type { Game, GameTypes, Seat, Turn } from "@tetraboard/game-core";
 
 /**
  * 時間はすべてミリ秒。
@@ -19,9 +19,12 @@ export interface ClockedSettings<T extends GameTypes> {
   readonly game: T["settings"];
 }
 
-export type ClockedEvent<T extends GameTypes> =
-  | { readonly type: "game"; readonly event: T["event"] }
-  | { readonly type: "clock"; readonly clock: Clock };
+export interface ClockedEvent<T extends GameTypes> {
+  readonly type: "game";
+  readonly event: T["event"];
+  /** この出来事と同時に変わった時計。null なら前のまま。 */
+  readonly clock: Clock | null;
+}
 
 export interface ClockedState<T extends GameTypes> {
   readonly settings: ClockSettings;
@@ -73,6 +76,10 @@ function parseClock(input: unknown): ClockSettings | null {
   return null;
 }
 
+function sameTurn(a: Turn | undefined, b: Turn | undefined): boolean {
+  return a?.seat === b?.seat && a?.number === b?.number;
+}
+
 export function withClock<T extends GameTypes>(game: Game<T>): Game<Clocked<T>> {
   function turns(state: T["state"]) {
     const open = game.turns(state);
@@ -82,40 +89,45 @@ export function withClock<T extends GameTypes>(game: Game<T>): Game<Clocked<T>> 
     return open;
   }
 
+  function timedTurn(state: T["state"]): Turn | undefined {
+    const [turn] = turns(state);
+    return game.outcome(state) === null ? turn : undefined;
+  }
+
   function advance(
     state: ClockedState<T>,
     events: readonly T["event"][],
     now: number,
-    cause: "start" | "action" | "withdraw",
+    acted: boolean,
   ): readonly ClockedEvent<T>[] {
-    const [previous] = turns(state.game);
-    const nextState = events.reduce<T["state"]>(
-      (current, event) => game.apply(current, event),
-      state.game,
-    );
-    const [next] = turns(nextState);
-    const wrapped = events.map<ClockedEvent<T>>((event) => ({ type: "game", event }));
-    if (
-      previous?.seat === next?.seat &&
-      previous?.number === next?.number &&
-      (cause !== "start" || next === undefined)
-    ) {
-      return wrapped;
-    }
+    const { settings, clock } = state;
+    const { running } = clock;
+    const previous = running === null ? undefined : timedTurn(state.game);
+    let current = state.game;
+    const scenes = events.map((event) => {
+      current = game.apply(current, event);
+      return { event, turn: timedTurn(current) };
+    });
 
-    const periodMs = state.settings.type === "byoyomi" ? state.settings.periodMs : 0;
+    const periodMs = settings.type === "byoyomi" ? settings.periodMs : 0;
     const incrementMs =
-      cause === "action" && state.settings.type === "increment" ? state.settings.incrementMs : 0;
-    const remainingMs = [...state.clock.remainingMs];
-    const { running } = state.clock;
-    if (running !== null) {
-      remainingMs[running.seat] = Math.max(0, running.deadline - periodMs - now) + incrementMs;
-    }
-    const clock = {
-      remainingMs,
-      running: next ? { seat: next.seat, deadline: now + remainingMs[next.seat] + periodMs } : null,
+      acted && settings.type === "increment" && !sameTurn(previous, scenes.at(-1)?.turn)
+        ? settings.incrementMs
+        : 0;
+    const remainingMs = clock.remainingMs.map((ms, seat) =>
+      seat === running?.seat ? Math.max(0, running.deadline - periodMs - now) + incrementMs : ms,
+    );
+    const clockFor = (turn: Turn | undefined): Clock => {
+      if (turn === undefined) return { remainingMs, running: null };
+      // 番を消して出し直すゲームで、秒読みをやり直させない。
+      if (sameTurn(turn, previous)) return clock;
+      const deadline = now + remainingMs[turn.seat] + periodMs;
+      return { remainingMs, running: { seat: turn.seat, deadline } };
     };
-    return [...wrapped, { type: "clock", clock }];
+    return scenes.map(({ event, turn }, index) => {
+      const before = index === 0 ? previous : scenes[index - 1].turn;
+      return { type: "game", event, clock: sameTurn(before, turn) ? null : clockFor(turn) };
+    });
   }
 
   return {
@@ -144,17 +156,20 @@ export function withClock<T extends GameTypes>(game: Game<T>): Game<Clocked<T>> 
         game: game.initialState(settings.game, seatCount),
       };
     },
-    start: (state, context) =>
-      advance(state, game.start(state.game, context), context.now, "start"),
+    start(state, context) {
+      const events = game.start(state.game, context);
+      if (events.length === 0) throw new Error("開始時に出来事が必要です");
+      return advance(state, events, context.now, false);
+    },
     parseAction: (input) => game.parseAction(input),
     decide(state, seat, action, context) {
       const decision = game.decide(state.game, seat, action, context);
       return decision.ok
-        ? { ok: true, events: advance(state, decision.events, context.now, "action") }
+        ? { ok: true, events: advance(state, decision.events, context.now, true) }
         : decision;
     },
     withdraw: (state, seat, reason, context) =>
-      advance(state, game.withdraw(state.game, seat, reason, context), context.now, "withdraw"),
+      advance(state, game.withdraw(state.game, seat, reason, context), context.now, false),
     expire(state, context) {
       const { running } = state.clock;
       if (running === null) return [];
@@ -162,15 +177,17 @@ export function withClock<T extends GameTypes>(game: Game<T>): Game<Clocked<T>> 
         state,
         game.withdraw(state.game, running.seat, "timeout", context),
         context.now,
-        "withdraw",
+        false,
       );
     },
     apply(state, event) {
       switch (event.type) {
         case "game":
-          return { ...state, game: game.apply(state.game, event.event) };
-        case "clock":
-          return { ...state, clock: event.clock };
+          return {
+            ...state,
+            game: game.apply(state.game, event.event),
+            clock: event.clock ?? state.clock,
+          };
         default:
           throw new Error("未知の持ち時間つき対局の出来事です");
       }

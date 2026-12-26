@@ -6,6 +6,7 @@ import {
   withdraw,
   type Game,
   type MatchRecord,
+  type Step,
   type Seat,
   type Side,
   type Turn,
@@ -24,7 +25,8 @@ interface State {
 type Event =
   | { readonly type: "turns"; readonly turns: readonly Turn[] }
   | { readonly type: "withdrawn"; readonly seat: Seat; readonly reason: WithdrawReason }
-  | { readonly type: "finished"; readonly outcome: readonly Side[] };
+  | { readonly type: "marker" }
+  | { readonly type: "finished"; readonly outcome: readonly Side[]; readonly keepTurn?: true };
 
 interface Types {
   settings: "test";
@@ -73,8 +75,10 @@ const game: Game<Types> = {
         return { ...state, turns: event.turns };
       case "withdrawn":
         return { ...state, active: state.active.filter((seat) => seat !== event.seat) };
+      case "marker":
+        return state;
       case "finished":
-        return { ...state, turns: [], outcome: event.outcome };
+        return { ...state, turns: event.keepTurn ? state.turns : [], outcome: event.outcome };
     }
   },
   turns: (state) => state.turns,
@@ -167,16 +171,17 @@ test.each([
   expect(expire(clocked, state, at(deadline)).events[0]).toEqual({
     type: "game",
     event: { type: "withdrawn", seat: 0, reason: "timeout" },
+    clock: null,
   });
 });
 
 test("遅れた時間切れでは番の席だけ離脱し、処理時刻から次の時計を動かす", () => {
   const step = expire(clocked, start().state, at(1700));
   expect(step.events).toEqual([
-    { type: "game", event: { type: "withdrawn", seat: 0, reason: "timeout" } },
-    { type: "game", event: { type: "turns", turns: [{ seat: 1, number: 1 }] } },
+    { type: "game", event: { type: "withdrawn", seat: 0, reason: "timeout" }, clock: null },
     {
-      type: "clock",
+      type: "game",
+      event: { type: "turns", turns: [{ seat: 1, number: 1 }] },
       clock: { remainingMs: [0, 1000, 1000], running: { seat: 1, deadline: 2700 } },
     },
   ]);
@@ -184,13 +189,13 @@ test("遅れた時間切れでは番の席だけ離脱し、処理時刻から�
   expect(clocked.outcome(step.state)).toBeNull();
 });
 
-test("番でない席の離脱と番を進めない操作では時計の出来事がない", () => {
+test("番でない席の離脱と番を進めない操作では時計の更新がない", () => {
   const { state } = start();
   const left = withdraw(clocked, state, 2, "left", at(100));
-  expect(left.events.map((event) => event.type)).toEqual(["game"]);
+  expect(left.events.map((event) => event.clock)).toEqual([null]);
   expect(left.state.clock).toBe(state.clock);
   const same = play(left.state, 200, { seat: 0, number: 1 });
-  expect(same.events.map((event) => event.type)).toEqual(["game"]);
+  expect(same.events.map((event) => event.clock)).toEqual([null]);
   expect(same.state.clock).toBe(state.clock);
 });
 
@@ -212,6 +217,7 @@ test.each(["resigned", "left"] as const)("番の席の離脱では加算しな�
   expect(step.events[0]).toEqual({
     type: "game",
     event: { type: "withdrawn", seat: 0, reason },
+    clock: null,
   });
   expect(step.state.clock).toEqual({
     remainingMs: [750, 1000, 1000],
@@ -234,7 +240,7 @@ test("開始前と終局後には時計が止まる", () => {
   expect(clocked.deadline(ended.state)).toBeNull();
 });
 
-test("最初の番が初期状態にあっても start で時計を動かす", () => {
+test("開始時の出来事が空なら、初期状態に番があっても断る", () => {
   const ready = withClock<Types>({
     ...game,
     initialState: (settings, count) => ({
@@ -243,11 +249,107 @@ test("最初の番が初期状態にあっても start で時計を動かす", (
     }),
     start: () => [],
   });
+  expect(() => startMatch(ready, { clock: main, game: "test" }, 3, at(200))).toThrow(
+    "開始時に出来事が必要",
+  );
+});
+
+test("初期状態に番があれば、番を変えない開始の出来事に時計を付ける", () => {
+  const ready = withClock<Types>({
+    ...game,
+    initialState: (settings, count) => ({
+      ...game.initialState(settings, count),
+      turns: [{ seat: 0, number: 1 }],
+    }),
+    start: () => [{ type: "marker" }],
+  });
   expect(startMatch(ready, { clock: main, game: "test" }, 3, at(200)).events).toEqual([
     {
-      type: "clock",
+      type: "game",
+      event: { type: "marker" },
       clock: { remainingMs: [1000, 1000, 1000], running: { seat: 0, deadline: 1200 } },
     },
+  ]);
+});
+
+function checkScenes(state: ClockedState<Types>, step: Step<Clocked<Types>>) {
+  const scenes = step.events.map((event) => {
+    state = clocked.apply(state, event);
+    const [turn] = clocked.turns(state);
+    const running = clocked.view(state, "spectator").clock.running;
+    const seat = clocked.outcome(state) === null ? (turn?.seat ?? null) : null;
+    expect(running?.seat ?? null).toBe(seat);
+    return state.clock;
+  });
+  expect(state).toEqual(step.state);
+  return scenes;
+}
+
+const marker: Event = { type: "marker" };
+const noTurn: Event = { type: "turns", turns: [] };
+const firstTurn: Event = { type: "turns", turns: [{ seat: 0, number: 1 }] };
+const nextTurn: Event = { type: "turns", turns: [{ seat: 1, number: 1 }] };
+const anotherTurn: Event = { type: "turns", turns: [{ seat: 2, number: 1 }] };
+const finish: Event = {
+  type: "finished",
+  outcome: [{ seats: [0, 1, 2], rank: 1 }],
+  keepTurn: true,
+};
+
+function playEvents(state: ClockedState<Types>, events: readonly Event[]) {
+  const scripted = withClock<Types>({ ...game, decide: () => ({ ok: true, events }) });
+  const step = act(scripted, state, { seat: 0, turn: 1, action: [] }, at(250));
+  if (!step.ok) throw new Error(step.reason);
+  return step;
+}
+
+test.each([
+  { name: "次の番のあとに別の出来事", events: [nextTurn, marker], seats: [1, 1] },
+  { name: "番を消してから次の番", events: [noTurn, nextTurn], seats: [null, 1] },
+  { name: "途中で別の席の番", events: [anotherTurn, nextTurn], seats: [2, 1] },
+  { name: "終局のあとに番を消す", events: [finish, noTurn], seats: [null, null] },
+  { name: "番を消してから終局", events: [noTurn, finish], seats: [null, null] },
+])("操作の各場面で番と時計が一致する ($name)", ({ events, seats }) => {
+  const { state } = start();
+  const clocks = checkScenes(state, playEvents(state, events));
+  expect(clocks.map((clock) => clock.running?.seat ?? null)).toEqual(seats);
+  expect(clocks.map((clock) => clock.remainingMs)).toEqual(seats.map(() => [1250, 1000, 1000]));
+});
+
+test.each([increment, byoyomi])(
+  "操作や他席の離脱で同じ番を出し直すと元の時計に戻る (%j)",
+  (clock) => {
+    const { state } = start(clock);
+    const events = [noTurn, firstTurn];
+    const scripted = withClock<Types>({
+      ...game,
+      withdraw: (current, seat, reason, context) => [
+        ...game.withdraw(current, seat, reason, context),
+        ...events,
+      ],
+    });
+    const afterAction = checkScenes(state, playEvents(state, events));
+    const afterWithdraw = checkScenes(state, withdraw(scripted, state, 2, "left", at(250)));
+    const stopped = { remainingMs: [750, 1000, 1000], running: null };
+    expect(afterAction).toEqual([stopped, state.clock]);
+    expect(afterWithdraw).toEqual([state.clock, stopped, state.clock]);
+  },
+);
+
+test("開始時に番を知らせる出来事の前後も番と時計が一致する", () => {
+  const scripted = withClock<Types>({ ...game, start: () => [marker, firstTurn, marker] });
+  const settings = { clock: main, game: "test" } as const;
+  const initial = scripted.initialState(settings, 3);
+  const step = startMatch(scripted, settings, 3, at(200));
+  expect(checkScenes(initial, step).map((clock) => clock.running?.seat ?? null)).toEqual([
+    null,
+    0,
+    0,
+  ]);
+  expect(step.events.map(({ clock }) => clock?.running?.deadline ?? null)).toEqual([
+    null,
+    1200,
+    null,
   ]);
 });
 
@@ -272,9 +374,14 @@ test.each([
 });
 
 test("途中で同時に2席に番を渡す操作を断る", () => {
-  expect(() => play(start().state, 100, { seat: 0, number: 2 }, { seat: 1, number: 1 })).toThrow(
-    "同時に1席",
-  );
+  const twoTurns: Event = {
+    type: "turns",
+    turns: [
+      { seat: 0, number: 2 },
+      { seat: 1, number: 1 },
+    ],
+  };
+  expect(() => playEvents(start().state, [twoTurns, nextTurn])).toThrow("同時に1席");
 });
 
 test("保存した時計を計算し直さず再生し、未知の出来事を断る", () => {
@@ -282,8 +389,7 @@ test("保存した時計を計算し直さず再生し、未知の出来事を�
     "settings": {"clock":{"type":"increment","mainMs":1000,"incrementMs":0},"game":"test"},
     "seatCount": 3,
     "events": [
-      {"type":"game","event":{"type":"turns","turns":[{"seat":0,"number":1}]}},
-      {"type":"clock","clock":{"remainingMs":[4321,5678,9876],"running":{"seat":0,"deadline":12345}}}
+      {"type":"game","event":{"type":"turns","turns":[{"seat":0,"number":1}]},"clock":{"remainingMs":[4321,5678,9876],"running":{"seat":0,"deadline":12345}}}
     ]
   }`);
   const state = replay(clocked, record);

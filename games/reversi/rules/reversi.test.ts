@@ -330,9 +330,24 @@ const timedSettings = {
 
 test("持ち時間つきで同じ席の番を2回飛ばし、各手を再生できる", () => {
   const { moves, skipped, outcome } = games[1];
+  function applyScene(
+    state: Clocked<ReversiTypes>["state"],
+    event: Clocked<ReversiTypes>["event"],
+  ) {
+    const scene = clocked.apply(freeze(state), event);
+    const [turn] = clocked.turns(scene);
+    const running = clocked.view(scene, "spectator").clock.running;
+    expect(running?.seat ?? null).toBe(
+      clocked.outcome(scene) === null ? (turn?.seat ?? null) : null,
+    );
+    return scene;
+  }
   let { state, events: beginning } = startMatch(registry.reversi, timedSettings, 2, context);
   const events = [...beginning];
+  let scene = beginning.reduce(applyScene, clocked.initialState(timedSettings, 2));
+  expect(scene).toEqual(state);
   const passes = [];
+  const passedScenes = [];
   for (const [index, coordinate] of moves.split(" ").entries()) {
     const [{ seat, number }] = clocked.turns(state);
     const step = act(
@@ -351,6 +366,13 @@ test("持ち時間つきで同じ席の番を2回飛ばし、各手を再生で�
         spent: state.clock.remainingMs[passed] - step.state.clock.remainingMs[passed],
       });
     }
+    for (const event of step.events) {
+      scene = applyScene(scene, event);
+      if (event.event.type === "passed") {
+        passedScenes.push([index + 1, scene.game.passed]);
+      }
+    }
+    expect(scene).toEqual(step.state);
     events.push(...step.events);
     const record: MatchRecord<Clocked<ReversiTypes>> = JSON.parse(
       JSON.stringify({ settings: timedSettings, seatCount: 2, events }),
@@ -358,6 +380,7 @@ test("持ち時間つきで同じ席の番を2回飛ばし、各手を再生で�
     expect(replay(clocked, freeze(record))).toEqual(step.state);
     state = step.state;
   }
+  expect(passedScenes).toEqual(skipped);
   expect(passes).toEqual(
     skipped.map(([move, passed]) => ({
       move,
