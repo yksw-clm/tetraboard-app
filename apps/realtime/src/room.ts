@@ -126,7 +126,7 @@ export class Room extends DurableObject {
     const seats = new Map(room.players.map(({ id }, seat) => [id, seat]));
     const players = room.players.map(({ id, profile, left }) => ({
       profile,
-      connected: connected.has(id),
+      connected: !left && connected.has(id),
       left,
       leavesAt: null,
     }));

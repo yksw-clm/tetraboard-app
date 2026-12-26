@@ -1,4 +1,9 @@
-import { withClock, type ClockedView, type ClockSettings } from "@tetraboard/clock";
+import {
+  clockTurnStartedAt,
+  withClock,
+  type ClockedView,
+  type ClockSettings,
+} from "@tetraboard/clock";
 import type { Game, GameTypes } from "@tetraboard/game-core";
 import { reversi } from "@tetraboard/reversi/rules";
 
@@ -15,7 +20,7 @@ function validClock(clock: ClockSettings): boolean {
 
 export interface RoomGame extends Game {
   /** 配信する view だけから、表示時刻の下限を求める。 */
-  snapshotTimeFloor?(view: unknown): number | undefined;
+  snapshotTimeFloor?(view: unknown): number | null;
 }
 
 function timed<T extends GameTypes>(game: Game<T>): RoomGame {
@@ -24,10 +29,7 @@ function timed<T extends GameTypes>(game: Game<T>): RoomGame {
     ...clocked,
     snapshotTimeFloor(view) {
       const { clock } = view as ClockedView<T>;
-      if (clock.running === null) return undefined;
-      const { seat, deadline } = clock.running;
-      const periodMs = clock.settings.type === "byoyomi" ? clock.settings.periodMs : 0;
-      return deadline - clock.remainingMs[seat] - periodMs;
+      return clockTurnStartedAt(clock);
     },
     parseSettings(input) {
       const settings = clocked.parseSettings(input);

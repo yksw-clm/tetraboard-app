@@ -100,7 +100,7 @@ export interface Game<T extends GameTypes = GameTypes> {
   outcome(state: T["state"]): readonly Side[] | null;
   /**
    * その人が知ってよいことだけを返す。操作を選ぶのに要る情報は、過去の経過も含めて入れる。
-   * 抜けた席の人も、戻ればその席として呼ばれる。何を見せ続けるかはゲームが決める。
+   * 退室した人が見に戻ったときも、元の席で呼ばれる。何を見せ続けるかはゲームの view が決める。
    */
   view(state: T["state"], viewer: Viewer): T["view"];
 }

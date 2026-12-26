@@ -48,6 +48,7 @@ export interface Snapshot {
 
 export interface PlayerView {
   readonly profile: Profile;
+  /** 退室済みの席は、本人が見に戻っても false。 */
   readonly connected: boolean;
   readonly left: boolean;
   readonly leavesAt: number | null;

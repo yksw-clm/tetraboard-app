@@ -80,6 +80,21 @@ function sameTurn(a: Turn | undefined, b: Turn | undefined): boolean {
   return a?.seat === b?.seat && a?.number === b?.number;
 }
 
+function periodMs(settings: ClockSettings): number {
+  return settings.type === "byoyomi" ? settings.periodMs : 0;
+}
+
+function turnDuration(settings: ClockSettings, remainingMs: number): number {
+  return remainingMs + periodMs(settings);
+}
+
+/** 表示中の番が始まった時刻。時計が止まっていれば null。 */
+export function clockTurnStartedAt(clock: ClockedView<GameTypes>["clock"]): number | null {
+  if (clock.running === null) return null;
+  const { seat, deadline } = clock.running;
+  return deadline - turnDuration(clock.settings, clock.remainingMs[seat]);
+}
+
 export function withClock<T extends GameTypes>(game: Game<T>): Game<Clocked<T>> {
   function turns(state: T["state"]) {
     const open = game.turns(state);
@@ -109,14 +124,14 @@ export function withClock<T extends GameTypes>(game: Game<T>): Game<Clocked<T>> 
       return { event, turn: timedTurn(current) };
     });
 
-    const periodMs = settings.type === "byoyomi" ? settings.periodMs : 0;
+    const period = periodMs(settings);
     const incrementMs = acted && settings.type === "increment" ? settings.incrementMs : 0;
     const remainingMs = clock.remainingMs.map((ms, seat) =>
-      seat === running?.seat ? Math.max(0, running.deadline - periodMs - now) + incrementMs : ms,
+      seat === running?.seat ? Math.max(0, running.deadline - period - now) + incrementMs : ms,
     );
     const clockFor = (turn: Turn | undefined): Clock => {
       if (turn === undefined) return { remainingMs, running: null };
-      const deadline = now + remainingMs[turn.seat] + periodMs;
+      const deadline = now + turnDuration(settings, remainingMs[turn.seat]);
       return { remainingMs, running: { seat: turn.seat, deadline } };
     };
     return scenes.map(({ event, turn }, index) => {

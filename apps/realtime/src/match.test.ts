@@ -426,8 +426,16 @@ it("退室を一度だけ配信し、最後の退室後は記録を残して同�
   }
   await rejected(second, move, "not_your_turn");
   const returning = await enter(room, owner);
-  expect(returning.initial.players[0]).toMatchObject({ left: true, connected: true });
-  await Promise.all([second.snapshot(), observer.snapshot()]);
+  expect(returning.initial).toMatchObject({
+    you: 0,
+    players: [
+      { left: true, connected: false },
+      { left: false, connected: true },
+    ],
+  });
+  expect(view(returning.initial).game.withdrawn).toEqual({ seat: 0, reason: "left" });
+  await rejected(second, move, "not_your_turn");
+  await rejected(observer, move, "spectator");
   await rejected(returning, move, "not_your_turn");
   const pending = await connect(room);
   const before = await stored(stub);
@@ -456,11 +464,14 @@ it("3席で1人だけ退室し、残った席の番と期限を保って対局�
   const { room, owner, stub } = await create({ game: "secret", seatCount: 3 });
   const a = await enter(room, owner);
   const b = await enter(room);
-  const c = await enter(room);
+  const thirdKey = key();
+  const c = await enter(room, thirdKey);
   b.send({ type: "sit", profile: opponent });
   await Promise.all([a.snapshot(), b.snapshot(), c.snapshot()]);
   c.send({ type: "sit", profile });
   const initial = await Promise.all([a.snapshot(), b.snapshot(), c.snapshot()]);
+  c.send({ type: "act", turn: 1, action: "private choice" });
+  expect((await c.snapshot()).match?.view).toMatchObject({ choice: "private choice" });
   const before = await stored(stub);
   c.send({ type: "leave", started: true });
   await c.closed(1000);
@@ -477,6 +488,17 @@ it("3席で1人だけ退室し、残った席の番と期限を保って対局�
     type: "withdraw",
     reason: "left",
   });
+  const returned = await enter(room, thirdKey);
+  const seat = initial[2].you as number;
+  expect(returned.initial).toMatchObject({
+    you: seat,
+    match: { turn: null, view: { choice: "private choice" } },
+  });
+  expect(returned.initial.players[seat]).toMatchObject({ left: true, connected: false });
+  await rejected(a, { type: "sit", profile }, "started");
+  await rejected(b, { type: "sit", profile }, "started");
+  await rejected(returned, { type: "act", turn: 1, action: "return" }, "not_your_turn");
+  await rejected(returned, { type: "resign" }, "not_playing");
   a.send({ type: "act", turn: 1, action: "continue" });
   expect((await a.snapshot()).match).toMatchObject({ view: { choice: "continue", outcome: null } });
   await rejected(b, { type: "sit", profile }, "started");
