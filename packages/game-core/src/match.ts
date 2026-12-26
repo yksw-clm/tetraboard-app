@@ -59,10 +59,13 @@ export function withdraw<T extends GameTypes>(
   seat: Seat,
   reason: Exclude<WithdrawReason, "timeout">,
   context: Context,
+  dueAt = context.now,
 ): Step<T> {
-  assertNotExpired(game, state, context);
+  assertNotExpired(game, state, { ...context, now: dueAt });
   if (game.outcome(state) !== null) return { events: [], state };
-  return advance(game, state, game.withdraw(state, seat, reason, context), context);
+  // 番が変わらず期限が残った場合は、続く expire で処理できる。
+  const deadline = game.deadline(state);
+  return advance(game, state, game.withdraw(state, seat, reason, context), context, deadline);
 }
 
 export function expire<T extends GameTypes>(
@@ -83,11 +86,14 @@ function advance<T extends GameTypes>(
   state: T["state"],
   decided: readonly T["event"][],
   context: Context,
+  previousDeadline: number | null = null,
 ): Step<T> {
   const events = throughJson(decided);
   const next = applyAll(game, state, events);
   // 止まる対局や同じ期限で起き続ける対局を保存する前に見つける。
-  if (isExpired(game, next, context)) throw new Error("期限が今より後に進んでいません");
+  if (isExpired(game, next, context) && game.deadline(next) !== previousDeadline) {
+    throw new Error("期限が今より後に進んでいません");
+  }
   const waiting = game.turns(next).length > 0 || game.deadline(next) !== null;
   if (waiting === (game.outcome(next) !== null)) {
     throw new Error(waiting ? "終局後も操作か期限を待っています" : "終局せずに進行が止まりました");

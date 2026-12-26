@@ -8,6 +8,7 @@ import type { ClockedView } from "@tetraboard/clock";
 import { legalMoves, reversi, type ReversiTypes } from "@tetraboard/reversi/rules";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ClientMessage, Snapshot } from "./protocol.ts";
+import type { RoomInfo } from "./room-info.ts";
 import type { Room } from "./room.ts";
 import { connect, create, enter, key, profile, settings } from "./room-test-client.ts";
 
@@ -20,6 +21,7 @@ vi.mock("./games.ts", async (original) => {
 const opponent = { ...profile, name: "次郎" };
 const startTime = Date.now();
 const deadline = startTime + settings.clock.mainMs;
+const heartbeatAlarm = startTime + 90_000;
 const move = { type: "act", turn: 1, action: { square: 19 } } as const;
 type Client = Awaited<ReturnType<typeof enter>>;
 type Stub = Awaited<ReturnType<typeof create>>["stub"];
@@ -58,7 +60,7 @@ async function started(input?: Parameters<typeof create>[0]) {
 
 async function stored(stub: Stub) {
   return runInDurableObject(stub, async (_, { storage }) => ({
-    room: storage.kv.get("room"),
+    room: storage.kv.get<RoomInfo>("room"),
     events: storage.sql
       .exec<{ at: number; event: string }>("SELECT at, event FROM events ORDER BY seq")
       .toArray(),
@@ -104,7 +106,7 @@ it.each(["通常", "毎手休止", "途中で再起動"])("%sで同じ棋譜を�
     for (const snapshot of snapshots) expect(view(snapshot).game).toEqual(expected);
   }
   expect(expected.outcome).not.toBeNull();
-  expect((await stored(stub)).alarm).toBeNull();
+  expect((await stored(stub)).alarm).toBe(heartbeatAlarm);
 });
 
 it.each([true, false])("全員がつながると始まり、名前も抽選した席へ移る (%s)", async (swapped) => {
@@ -138,7 +140,7 @@ it("早い Alarm を設定し直し、遅れて複数回動いても一度だけ
   }
   const after = await stored(stub);
   expect(after.events).toHaveLength(before.events.length + 2);
-  expect(after.alarm).toBeNull();
+  expect(after.alarm).toBe(heartbeatAlarm);
   await runInDurableObject(stub, (room: Room) => room.alarm());
   expect(await stored(stub)).toEqual(after);
 });
@@ -151,7 +153,7 @@ it("期限後の操作を断ってから全員に時間切れを配信する", a
   for (const snapshot of await Promise.all([first.snapshot(), second.snapshot()])) {
     expect(view(snapshot).game.withdrawn).toEqual({ seat: 0, reason: "timeout" });
   }
-  expect(await runDurableObjectAlarm(stub)).toBe(false);
+  expect((await stored(stub)).alarm).toBe(heartbeatAlarm);
 });
 
 it("二重送信は一手だけ記録し、時計が戻っても記録の時刻を保つ", async () => {
@@ -301,7 +303,13 @@ it.each([move, { type: "resign" }, { type: "leave", started: true }] satisfies C
     first.send(request);
     await first.closed(1011);
     expect((await second.snapshot()).players[0]).toMatchObject({ left: false, connected: false });
-    expect(await stored(stub)).toEqual(before);
+    const after = await stored(stub);
+    expect(after.events).toEqual(before.events);
+    expect(after.room).toMatchObject({
+      started: true,
+      players: [{ left: false }, { left: false }],
+    });
+    expect(after.alarm).toBe(before.alarm);
     await allowInsert(stub);
     const returned = await enter(room, owner);
     await second.snapshot();
@@ -342,6 +350,7 @@ it("着席と同時の開始を保存できないと、着席を取り消して�
 });
 
 it("入室時の開始を保存できなくても席は残り、つなぎ直すと始まる", async () => {
+  const now = freeze();
   const { room, owner, stub } = await create();
   const second = await enter(room);
   second.send({ type: "sit", profile: opponent });
@@ -349,9 +358,14 @@ it("入室時の開始を保存できなくても席は残り、つなぎ直す�
   const before = await stored(stub);
   await failInsert(stub, 1);
   const first = await connect(room);
+  now.mockReturnValue(startTime + 1);
   first.send({ type: "enter", key: owner });
   await first.closed(1011);
-  expect(await stored(stub)).toEqual(before);
+  const after = await stored(stub);
+  expect(after.events).toEqual(before.events);
+  expect(after.room).toMatchObject({ started: false, players: [{ left: false }, { left: false }] });
+  expect(after.alarm).toBe(before.alarm);
+  expect((await second.snapshot()).players[0].leavesAt).toBe(startTime + 300_001);
   await rejected(second, move, "not_playing");
 
   await allowInsert(stub);
@@ -411,7 +425,7 @@ it("期限の保存後に退室の保存だけが失敗しても、残った全�
   const after = await stored(stub);
   expect(after.room).toEqual(before.room);
   expect(after.events).toHaveLength(before.events.length + 2);
-  expect(after.alarm).toBeNull();
+  expect(after.alarm).toBe(heartbeatAlarm);
 });
 
 it("退室を一度だけ配信し、最後の退室後は記録を残して同じ番号を閉じる", async () => {
@@ -508,21 +522,28 @@ it("期限の更新後に取引が失敗しても Alarm は前の時刻に戻る
   const now = freeze();
   const { room, owner, first, second, stub } = await started();
   const before = await stored(stub);
-  const fail = await runInDurableObject(stub, (_, { storage }) => {
+  const rolledBack = Promise.withResolvers<number | null>();
+  await runInDurableObject(stub, (_, { storage }) => {
     const original = storage.transactionSync.bind(storage);
-    return vi.spyOn(storage, "transactionSync").mockImplementationOnce((callback) =>
-      original(() => {
-        callback();
-        throw new Error("test failure after alarm update");
-      }),
-    );
+    vi.spyOn(storage, "transactionSync").mockImplementationOnce((callback) => {
+      try {
+        return original(() => {
+          callback();
+          throw new Error("test failure after alarm update");
+        });
+      } finally {
+        rolledBack.resolve(storage.getAlarm());
+      }
+    });
   });
   now.mockReturnValue(startTime + 100);
   first.send(move);
   await first.closed(1011);
   await second.snapshot();
-  expect(fail).toHaveBeenCalledOnce();
-  expect(await stored(stub)).toEqual(before);
+  expect(await rolledBack.promise).toBe(before.alarm);
+  const after = await stored(stub);
+  expect(after.events).toEqual(before.events);
+  expect(after.room).toMatchObject({ started: true, players: [{ left: false }, { left: false }] });
   const returned = await enter(room, owner);
   await second.snapshot();
   returned.send(move);

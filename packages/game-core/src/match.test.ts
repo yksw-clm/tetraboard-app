@@ -148,3 +148,30 @@ test("時間切れの理由は規則が受け取り、対局の withdraw には�
   expectTypeOf<"timeout">().toExtend<Parameters<typeof game.withdraw>[2]>();
   expectTypeOf<"timeout">().not.toExtend<Parameters<typeof withdraw>[3]>();
 });
+
+test.each([10, 11])("離脱の期限が対局の期限以後なら時間切れを先に処理する (dueAt=%i)", (dueAt) => {
+  const { state } = startMatch(game, 0, 1, context);
+  expect(() => withdraw(game, state, 0, "disconnected", { ...context, now: 20 }, dueAt)).toThrow(
+    "先に expire",
+  );
+});
+
+test("遅れて離脱を処理しても、変わらなかった期限を続けて処理できる", () => {
+  const remainingTurn: Game<Types> = { ...game, withdraw: (state: State) => [state] };
+  const { state } = startMatch(remainingTurn, 0, 1, context);
+  const processing = { ...context, now: 20 };
+
+  const result = withdraw(remainingTurn, state, 0, "disconnected", processing, 9);
+
+  expect(result.state.deadline).toBe(10);
+  expect(expire(remainingTurn, result.state, processing).state.deadline).toBe(30);
+});
+
+test("遅れて離脱を処理するときも、新しい期限が過去なら例外になる", () => {
+  const broken: Game<Types> = { ...game, withdraw: (state: State) => [{ ...state, deadline: 19 }] };
+  const { state } = startMatch(broken, 0, 1, context);
+
+  expect(() => withdraw(broken, state, 0, "disconnected", { ...context, now: 20 }, 9)).toThrow(
+    "期限が今より後に進んでいません",
+  );
+});
