@@ -232,7 +232,7 @@ async function allowInsert(stub: Stub) {
   );
 }
 
-it.each([move, { type: "resign" }, { type: "leave" }] satisfies ClientMessage[])(
+it.each([move, { type: "resign" }, { type: "leave", started: true }] satisfies ClientMessage[])(
   "$type の保存が途中で失敗すると記録と期限と退室状態を巻き戻し、再試行できる",
   async (request) => {
     const { room, owner, first, second, stub } = await started();
@@ -260,23 +260,64 @@ it.each([move, { type: "resign" }, { type: "leave" }] satisfies ClientMessage[])
   },
 );
 
-it("開始の書き込みが失敗しても席は残り、再接続で開始できる", async () => {
+it("着席と同時の開始を保存できないと、着席を取り消して座り直せる", async () => {
   const { room, owner, stub } = await create();
   const first = await enter(room, owner);
   const guest = key();
   const second = await enter(room, guest);
+  const before = await stored(stub);
   await failInsert(stub, 1);
   second.send({ type: "sit", profile: opponent });
   await second.closed(1011);
-  expect(await first.snapshot()).toMatchObject({
-    match: null,
-    players: [{ profile }, { profile: opponent, connected: false, left: false }],
-  });
-  expect(await stored(stub)).toMatchObject({ room: { started: false }, events: [], alarm: null });
+  await rejected(first, move, "not_playing");
+  expect(await stored(stub)).toEqual(before);
+
   await allowInsert(stub);
   const returned = await enter(room, guest);
+  expect(returned.initial).toMatchObject({ you: "spectator", match: null, players: [{ profile }] });
+  returned.send({ type: "sit", profile: opponent });
+  for (const snapshot of await Promise.all([first.snapshot(), returned.snapshot()])) {
+    expect(snapshot.match).not.toBeNull();
+  }
+});
+
+it("入室時の開始を保存できなくても席は残り、つなぎ直すと始まる", async () => {
+  const { room, owner, stub } = await create();
+  const second = await enter(room);
+  second.send({ type: "sit", profile: opponent });
+  expect(await second.snapshot()).toMatchObject({ you: 1, match: null });
+  const before = await stored(stub);
+  await failInsert(stub, 1);
+  const first = await connect(room);
+  first.send({ type: "enter", key: owner });
+  await first.closed(1011);
+  expect(await stored(stub)).toEqual(before);
+  await rejected(second, move, "not_playing");
+
+  await allowInsert(stub);
+  const returned = await enter(room, owner);
   expect(returned.initial.match).not.toBeNull();
+  expect((await second.snapshot()).match).not.toBeNull();
+});
+
+it("開始前の画面から送った退室を断り、確認後の退室で抜ける", async () => {
+  const { room, owner, stub } = await create();
+  const first = await enter(room, owner);
+  const second = await enter(room);
+  fixShuffle();
+  second.send({ type: "sit", profile: opponent });
+  // 次の送信の前に着席の処理が済んだことを別の接続で確かめる。
+  expect((await second.snapshot()).match).not.toBeNull();
+  first.send({ type: "leave", started: false });
   expect((await first.snapshot()).match).not.toBeNull();
+  expect(await first.message()).toEqual({ type: "rejected", request: "leave", reason: "started" });
+  expect((await stored(stub)).events).toHaveLength(1);
+
+  first.send({ type: "leave", started: true });
+  await first.closed(1000);
+  const ended = await second.snapshot();
+  expect(ended.players[0].left).toBe(true);
+  expect(view(ended).game.withdrawn).toEqual({ seat: 0, reason: "left" });
 });
 
 it("期限の保存後に退室の保存だけが失敗しても、残った全接続に時間切れを配信する", async () => {
@@ -297,7 +338,7 @@ it("期限の保存後に退室の保存だけが失敗しても、残った全�
     );
   });
   now.mockReturnValue(deadline);
-  first.send({ type: "leave" });
+  first.send({ type: "leave", started: true });
   await first.closed(1011);
   const receivers = [second, observer, duplicate];
   for (const client of receivers) client.send({ type: "sit", profile });
@@ -317,7 +358,7 @@ it("退室を一度だけ配信し、最後の退室後は記録を残して同�
   const { room, first, second, owner, stub } = await started();
   const observer = await enter(room);
   const duplicate = await enter(room, owner);
-  first.send({ type: "leave" });
+  first.send({ type: "leave", started: true });
   await Promise.all([first.closed(1000), duplicate.closed(1000)]);
   for (const snapshot of await Promise.all([second.snapshot(), observer.snapshot()])) {
     expect(view(snapshot).game.withdrawn).toEqual({ seat: 0, reason: "left" });
@@ -330,7 +371,7 @@ it("退室を一度だけ配信し、最後の退室後は記録を残して同�
   await rejected(returning, move, "not_your_turn");
   const pending = await connect(room);
   const before = await stored(stub);
-  second.send({ type: "leave" });
+  second.send({ type: "leave", started: true });
   await Promise.all([
     second.closed(1000),
     observer.closed(4404),
@@ -361,7 +402,7 @@ it("3席で1人だけ退室し、残った席の番と期限を保って対局�
   c.send({ type: "sit", profile });
   const initial = await Promise.all([a.snapshot(), b.snapshot(), c.snapshot()]);
   const before = await stored(stub);
-  c.send({ type: "leave" });
+  c.send({ type: "leave", started: true });
   await c.closed(1000);
   for (const [index, snapshot] of (await Promise.all([a.snapshot(), b.snapshot()])).entries()) {
     expect(snapshot.match).toEqual(initial[index].match);

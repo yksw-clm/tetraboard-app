@@ -85,10 +85,10 @@ it("実際の WebSocket で作成、終局、退室、再接続まで通る", as
   }
   expect(view().game.outcome).not.toBeNull();
   expect(view().game.withdrawn).toBeNull();
-  first.send({ type: "leave" });
+  first.send({ type: "leave", started: true });
   await first.closed(1000);
   await Promise.all([second.snapshot(), observer.snapshot()]);
-  second.send({ type: "leave" });
+  second.send({ type: "leave", started: true });
   await Promise.all([second.closed(1000), observer.closed(4404)]);
   await connect().closed(4404);
 }, 30_000);

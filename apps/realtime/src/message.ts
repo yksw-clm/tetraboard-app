@@ -27,8 +27,11 @@ export function parseMessage(data: string | ArrayBuffer): Message | null {
         ? { type: "act", turn: input.turn, action: input.action }
         : null;
     case "resign":
+      return { type: "resign" };
     case "leave":
-      return { type: input.type };
+      return "started" in input && typeof input.started === "boolean"
+        ? { type: "leave", started: input.started }
+        : null;
     default:
       return null;
   }

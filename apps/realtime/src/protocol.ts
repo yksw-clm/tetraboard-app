@@ -24,7 +24,11 @@ export type ClientMessage =
   | { readonly type: "sit"; readonly profile: Profile }
   | { readonly type: "act"; readonly turn: number; readonly action: unknown }
   | { readonly type: "resign" }
-  | { readonly type: "leave" };
+  /**
+   * started は、頼んだときの画面に対局があったか（終局後も true）。
+   * "started" で断られたら、負けになると本人に確かめてから送り直す。
+   */
+  | { readonly type: "leave"; readonly started: boolean };
 
 export type ServerMessage =
   | Snapshot

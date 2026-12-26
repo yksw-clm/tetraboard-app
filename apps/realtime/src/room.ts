@@ -176,10 +176,9 @@ export class Room extends DurableObject {
       }
       this.#expire(room, context);
       if (message.type === "enter") {
-        this.#start(context);
+        this.#startIfReady(room, context);
       } else if (member !== null) {
         this.#handleMember(socket, message, member.id, room, context);
-        if (message.type === "sit") this.#start(context);
       }
     } catch (error) {
       console.error("Room WebSocket message processing failed", message.type, error);
@@ -189,13 +188,13 @@ export class Room extends DurableObject {
     this.#publish(before, context.now);
   }
 
-  #start(context: Context): void {
-    const room = this.#room;
-    if (room === undefined || room.started || room.players.length !== room.seatCount) return;
+  #startIfReady(room: RoomInfo, context: Context): boolean {
+    if (room.started || room.players.length !== room.seatCount) return false;
     const connected = new Set(this.#connections().values());
-    if (!room.players.every(({ id }) => connected.has(id))) return;
+    if (!room.players.every(({ id }) => connected.has(id))) return false;
     const started = { ...room, started: true, players: shuffle(room.players) };
     this.#save(started, Match.start(started, context));
+    return true;
   }
 
   #expire(room: RoomInfo, context: Context, alarm = false): void {
@@ -233,7 +232,9 @@ export class Room extends DurableObject {
       if (seat < 0 && room.players.length >= room.seatCount) return reject("full");
       const players = [...room.players];
       players[seat < 0 ? players.length : seat] = { id, profile, left: false };
-      this.#save({ ...room, players });
+      const seated = { ...room, players };
+      // 着席だけを先に保存すると、開始の保存に失敗したとき満席のまま始まらない。
+      if (!this.#startIfReady(seated, context)) this.#save(seated);
       return;
     }
 
@@ -254,6 +255,7 @@ export class Room extends DurableObject {
         this.#save(room, match.withdraw(seat, "resigned", context));
         break;
       case "leave":
+        if (room.started && !message.started) return reject("started");
         this.#leave(room, seat, context);
         break;
     }

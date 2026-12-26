@@ -130,12 +130,12 @@ it("退室した人の全タブを閉じ、空いた席に座れる", async () =
   const first = await enter(room, guest);
   const duplicate = await enter(room, guest);
   const third = await enter(room);
-  third.send({ type: "leave" });
+  third.send({ type: "leave", started: false });
   expect(await third.message()).toMatchObject({ type: "rejected", request: "leave" });
 
   first.send({ type: "sit", profile });
   await Promise.all([first.snapshot(), duplicate.snapshot(), third.snapshot()]);
-  first.send({ type: "leave" });
+  first.send({ type: "leave", started: false });
   await Promise.all([first.closed(1000), duplicate.closed(1000)]);
   expect(await third.snapshot()).toMatchObject({ you: "spectator", players: [{ profile }] });
 
@@ -153,7 +153,7 @@ it("最後の退室で観戦者と入室前の接続を閉じ、保存と Alarm 
     await storage.setAlarm(Date.now() + 60_000);
   });
 
-  client.send({ type: "leave" });
+  client.send({ type: "leave", started: false });
   await Promise.all([client.closed(1000), observer.closed(4404), pending.closed(4404)]);
   await (await connect(room)).closed(4404);
   await runInDurableObject(stub, async (_instance, { storage }) => {
@@ -187,7 +187,7 @@ it("最後のタブの切断と復帰だけを配信し、観戦の出入りは�
   first.socket.close(1000);
   visitor.socket.close(1000);
   await Promise.all([first.closed(1000), visitor.closed(1000)]);
-  observer.send({ type: "leave" });
+  observer.send({ type: "leave", started: false });
   expect(await observer.message()).toMatchObject({ type: "rejected", request: "leave" });
 
   duplicate.socket.close(1000);
