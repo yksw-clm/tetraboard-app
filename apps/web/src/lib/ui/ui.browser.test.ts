@@ -228,6 +228,22 @@ test("幅の狭い2人用と四人用のカードでも名前と石数が収ま�
     ];
     for (const width of [1366, 1100, 390, 360]) {
       await page.setViewportSize({ width, height: 740 });
+      const readyCard = page
+        .getByRole("region", { name: "カードの状態", exact: true })
+        .getByRole("figure", { name: "準備完了・自分" });
+      const badge = readyCard.getByRole("img", { name: "準備完了", exact: true });
+      await expect
+        .poll(() =>
+          badge.evaluate((element) => {
+            const name = element.closest("article")?.ariaLabelledByElements?.[0];
+            const text = name && document.createTreeWalker(name, NodeFilter.SHOW_TEXT).nextNode();
+            if (!text) throw new Error("カードの名前が見つかりません。");
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            return element.getBoundingClientRect().left - range.getBoundingClientRect().right;
+          }),
+        )
+        .toBeGreaterThan(0);
       for (const [region, count] of [
         ["2人用", 2],
         ["四人用", 4],

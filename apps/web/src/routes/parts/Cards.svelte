@@ -245,6 +245,7 @@
     border-radius: 0 0 var(--radius-panel) var(--radius-panel);
   }
   b {
+    font-size: var(--text-xl);
     min-width: 16px;
     margin-right: var(--space-2h);
     color: var(--color-text-muted);
@@ -263,6 +264,7 @@
     white-space: nowrap;
   }
   strong {
+    font-size: var(--text-xl);
     grid-column: 4;
   }
   .outcome {

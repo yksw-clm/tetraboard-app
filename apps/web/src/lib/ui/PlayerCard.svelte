@@ -37,6 +37,7 @@
   let { seat }: { seat: Seat } = $props();
   let player = $derived(seat.type === "empty" ? undefined : seat.player);
   let self = $derived(seat.type === "waiting" && seat.self);
+  let ready = $derived(seat.type === "waiting" && seat.ready);
   let turn = $derived(seat.type === "playing" && seat.turn);
   let clock = $derived(
     seat.type === "waiting" ? seat.time : seat.type === "empty" ? null : seat.clock?.text,
@@ -47,7 +48,7 @@
 </script>
 
 <article
-  class={{ card: true, self, turn, out: seat.type === "out", empty: seat.type === "empty" }}
+  class={{ card: true, self, ready, turn, out: seat.type === "out", empty: seat.type === "empty" }}
   aria-labelledby={nameId}
 >
   <Avatar
@@ -79,8 +80,8 @@
     {/if}
   </div>
 
-  {#if seat.type === "waiting" && seat.ready}
-    <span class="ready" role="img" aria-label="準備完了">
+  {#if ready}
+    <span class="ready-mark" role="img" aria-label="準備完了">
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <path
           d="m3.5 8 3 3 6-6"
@@ -137,8 +138,14 @@
   }
   .name {
     min-height: 18px;
-    font-size: var(--text-l);
+    font-size: var(--text-xl);
     line-height: 1.1;
+  }
+  .name :global(.content) {
+    font-size: var(--text-l);
+  }
+  .ready .name {
+    padding-inline-end: var(--space-1);
   }
   .level,
   .reason {
@@ -182,7 +189,7 @@
   .clock.low {
     color: var(--color-clock-low);
   }
-  .ready {
+  .ready-mark {
     position: absolute;
     top: calc(-1 * var(--space-1h));
     right: calc(-1 * var(--space-1));
@@ -196,7 +203,7 @@
     color: var(--color-ready-glyph);
     box-shadow: var(--shadow-panel);
   }
-  .ready svg {
+  .ready-mark svg {
     display: block;
   }
 
@@ -204,7 +211,7 @@
     .card {
       max-width: 184px;
     }
-    .name {
+    .name :global(.content) {
       font-size: var(--text-m);
     }
     .clock {
@@ -219,7 +226,10 @@
       gap: var(--space-1h);
       padding-inline: var(--space-1) var(--space-2);
     }
-    .name {
+    .ready .name {
+      padding-inline-end: var(--space-2);
+    }
+    .name :global(.content) {
       font-size: var(--text-xs);
     }
     .badge {
