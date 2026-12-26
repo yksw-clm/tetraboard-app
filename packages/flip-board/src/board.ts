@@ -52,3 +52,31 @@ export function place(board: Board, seat: Seat, square: Square, flipped: readonl
   for (const other of flipped) next[other] = seat;
   return next;
 }
+
+export const cornerSquares: readonly Square[] = Object.freeze([
+  0,
+  width - 1,
+  width * (width - 1),
+  width * width - 1,
+]);
+
+export function chooseSquare(
+  moves: readonly Square[],
+  score: (square: Square) => number,
+  noise: number,
+  random: () => number,
+): Square | null {
+  const cornerMoves = moves.filter((square) => cornerSquares.includes(square));
+  const candidates = cornerMoves.length > 0 ? cornerMoves : moves;
+
+  let best = null;
+  let bestScore = -Infinity;
+  for (const square of candidates) {
+    const candidate = score(square) + noise * random();
+    if (candidate > bestScore) {
+      best = square;
+      bestScore = candidate;
+    }
+  }
+  return best;
+}

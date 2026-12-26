@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": { "allowImportingTsExtensions": true, "types": [] },
-  "include": ["rules"]
+  "include": ["rules", "cpu"]
 }
