@@ -206,11 +206,17 @@ test.each([
     });
 
     // アニメーションを止めている間は、安全期限でも窓が閉じないようにする。
-    await page.evaluate(() => {
-      AbortSignal.timeout = () => new AbortController().signal;
+    const deadlines = await page.evaluateHandle(() => {
+      const calls = { count: 0 };
+      AbortSignal.timeout = () => {
+        calls.count++;
+        return new AbortController().signal;
+      };
+      return calls;
     });
     await page.keyboard.press(action);
     await expect.poll(() => closing.evaluate(({ paused }) => paused.length)).toBeGreaterThan(0);
+    expect(await deadlines.evaluate(({ count }) => count)).toBeGreaterThan(0);
     expect(await dialog.evaluate((element: HTMLDialogElement) => element.open)).toBe(true);
     await page.keyboard.press("Enter");
     expect(await dialog.evaluate((element: HTMLDialogElement) => element.open)).toBe(true);
@@ -347,25 +353,26 @@ test("カードの状態が読み上げられ、カードと知らせの高さ�
   try {
     await page.goto(url);
     const gallery = page.getByRole("region", { name: "カードの状態", exact: true });
+    for (const [label, announcement] of [
+      ["手番", "手番"],
+      ["切断中", 'img "切断中"'],
+      ["投了", "投了"],
+      ["準備完了・自分", 'img "準備完了"'],
+      ["空席", 'article "空き席"'],
+      ["ホスト", 'img "ホスト"'],
+      ["ふつう", 'img "黒 12 石"'],
+      ["CPU", 'article "CPU'],
+    ] as const) {
+      const card = gallery.getByRole("figure", { name: label, exact: true }).getByRole("article");
+      expect(await card.count()).toBe(1);
+      expect(await card.ariaSnapshot()).toMatch(announcement);
+    }
     const cards = gallery.getByRole("article");
     const heights = await cards.evaluateAll((elements) =>
       elements.map((element) => element.getBoundingClientRect().height),
     );
     expect(heights).toHaveLength(9);
     expect(new Set(heights).size).toBe(1);
-    const reading = await gallery.ariaSnapshot();
-    for (const name of [
-      "手番",
-      'img "切断中"',
-      "投了",
-      'img "準備完了"',
-      'img "ホスト"',
-      'img "黒 12 石"',
-      "空き席",
-      "CPU",
-    ]) {
-      expect(reading).toContain(name);
-    }
     const notices = page.getByRole("region", { name: "対局の知らせ" }).getByRole("status");
     expect(await notices.allTextContents()).toEqual([
       "自分の番です。置ける場所は 11 か所です",
