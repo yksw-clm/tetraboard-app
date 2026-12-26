@@ -3,6 +3,7 @@ import { abortAllDurableObjects, evictDurableObject, runInDurableObject } from "
 import { exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ClientMessage, CreateRoom, ServerMessage, Snapshot } from "./protocol.ts";
+import type { Room } from "./room.ts";
 
 const host = "https://example.test";
 const profile = { name: "花子", icon: "cat-1" };
@@ -290,19 +291,47 @@ it("最後のタブの切断と復帰だけを配信し、観戦の出入りは�
   expect((await observer.snapshot()).players[0].connected).toBe(true);
 });
 
-it.each(["{", new ArrayBuffer(1), " ".repeat(4097), '{"type":"sit","profile":{}}'])(
-  "不正な通信の接続だけを閉じる",
-  async (data) => {
-    const { room, owner } = await create();
-    const first = await enter(room, owner);
-    const client = await connect(room);
-    client.socket.send(data);
-    await client.closed(4400);
-    const renamed = { ...profile, name: "改名" };
-    first.send({ type: "sit", profile: renamed });
-    expect((await first.snapshot()).players[0].profile).toEqual(renamed);
-  },
-);
+it.each([
+  "{",
+  new ArrayBuffer(1),
+  JSON.stringify({ type: "enter", key: key(), extra: "a".repeat(4096) }),
+  '{"type":"sit","profile":{}}',
+])("不正な通信の接続だけを閉じる", async (data) => {
+  const { room, owner } = await create();
+  const first = await enter(room, owner);
+  const client = await connect(room);
+  client.socket.send(data);
+  await client.closed(4400);
+  const renamed = { ...profile, name: "改名" };
+  first.send({ type: "sit", profile: renamed });
+  expect((await first.snapshot()).players[0].profile).toEqual(renamed);
+});
+
+it("二度目の enter を断る", async () => {
+  const { room, owner } = await create();
+  const client = await enter(room, owner);
+  const observer = await enter(room);
+  client.send({ type: "enter", key: owner });
+  await client.closed(4400);
+  expect((await observer.snapshot()).players[0].connected).toBe(false);
+});
+
+it("既存のルームへの create を断り、保存を上書きしない", async () => {
+  const { room, owner, stub } = await create();
+  const original = await runInDurableObject(stub, (_instance, { storage }) =>
+    storage.kv.get("room"),
+  );
+
+  await runInDurableObject(stub, (instance: Room) => {
+    expect(() => instance.create({ game: "reversi", settings, seatCount: 2, players: [] })).toThrow(
+      "Room already exists",
+    );
+  });
+
+  const stored = await runInDurableObject(stub, (_instance, { storage }) => storage.kv.get("room"));
+  expect(stored).toEqual(original);
+  expect((await enter(room, owner)).initial.you).toBe(0);
+});
 
 it("休止したルームも ping に応答する", async () => {
   const { room, owner, stub } = await create();

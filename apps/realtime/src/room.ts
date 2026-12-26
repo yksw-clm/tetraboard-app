@@ -19,7 +19,6 @@ type Snapshots = Map<WebSocket, Omit<Snapshot, "now">>;
 
 interface Attachment {
   readonly id: string;
-  readonly enteredAt: number;
 }
 
 type Message =
@@ -83,8 +82,13 @@ export class Room extends DurableObject {
 
   fetch(): Response {
     const { 0: client, 1: server } = new WebSocketPair();
-    this.ctx.acceptWebSocket(server);
-    if (this.#room === undefined) server.close(4404);
+    if (this.#room === undefined) {
+      // 休止対応の接続はアップグレード直後の close がクライアントまで届かない。
+      server.accept();
+      server.close(4404);
+    } else {
+      this.ctx.acceptWebSocket(server);
+    }
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -156,11 +160,12 @@ export class Room extends DurableObject {
     const before = this.#snapshots(this.#connections());
     try {
       if (message.type === "enter") {
-        socket.serializeAttachment({ id: message.id, enteredAt: Date.now() } satisfies Attachment);
+        socket.serializeAttachment({ id: message.id } satisfies Attachment);
       } else if (member !== null) {
         this.#handleMember(socket, message, member.id, room);
       }
     } catch {
+      console.error("Room WebSocket message processing failed", message.type);
       this.#disconnect(socket, 1011);
       return;
     }

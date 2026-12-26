@@ -15,6 +15,10 @@ export interface CreateRoom {
   readonly profile: Profile;
 }
 
+/**
+ * 接続したらすぐ enter を送る。入室前にルームが消えると切断通知が届かないことが
+ * あるため、しばらく応答がなければつなぎ直す。
+ */
 export type ClientMessage =
   | { readonly type: "enter"; readonly key: string }
   | { readonly type: "sit"; readonly profile: Profile }
