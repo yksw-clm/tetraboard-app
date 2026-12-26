@@ -4,11 +4,9 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { exports } from "cloudflare:workers";
 import type { Game } from "@tetraboard/game-core";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
-import { createHash } from "node:crypto";
-import type { Account } from "./account.ts";
 import type { Snapshot } from "@tetraboard/protocol";
 import type { RoomInfo } from "./room-info.ts";
 import type { Room } from "./room.ts";
@@ -308,26 +306,24 @@ it("接続中に再起動したら先に戻った席を待つ側とする", asyn
 });
 
 it("90秒で合図のない席と観戦者を閉じ、合図のある席を残す", async () => {
-  const { a, b, room, owner, stub } = await started();
+  // 自動応答の時刻は偽の時計に従わないので、入室のほうを過去にする。
+  at(-50_000);
+  const { a, b, room, stub } = await started();
   const observer = await enter(room, null);
-  const hash = createHash("sha256").update(owner.slice("__Host-session=".length)).digest("hex");
-  const ownerId = await env.DB.prepare("SELECT account_id FROM sessions WHERE token_hash = ?")
-    .bind(hash)
-    .first<string>("account_id");
-  await runInDurableObject(stub, (_, ctx) => {
-    vi.spyOn(ctx, "getWebSocketAutoResponseTimestamp").mockImplementation((peer) =>
-      (peer.deserializeAttachment() as { account: Account | null } | null)?.account?.id === ownerId
-        ? new Date(start + 20_000)
-        : null,
-    );
-  });
-  at(89_999);
+  const beforePing = new Date().getTime();
+  a.socket.send("ping");
+  expect(await a.next()).toMatchObject({ type: "message", data: "pong" });
+  const afterPong = new Date().getTime();
+  at(39_999);
   await alarm(stub);
-  at(90_000);
+  at(40_000);
   await alarm(stub);
   await Promise.all([b.closed(4408), observer.closed(4408)]);
-  expect((await a.snapshot()).players[1].leavesAt).toBe(start + 150_000);
-  expect((await stored(stub)).alarm).toBe(start + 110_000);
+  const leavesAt = start + 100_000;
+  expect((await a.snapshot()).players[1].leavesAt).toBe(leavesAt);
+  const alarmAt = await runInDurableObject(stub, (_, { storage }) => storage.getAlarm());
+  expect(alarmAt).toBeGreaterThanOrEqual(Math.min(beforePing + 90_000, leavesAt));
+  expect(alarmAt).toBeLessThanOrEqual(Math.min(afterPong + 90_000, leavesAt));
 });
 
 it("観戦者だけがつながっても合図の期限で起きる", async () => {

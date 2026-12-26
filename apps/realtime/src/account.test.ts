@@ -69,17 +69,18 @@ it.each([
   expect(response.headers.has("Set-Cookie")).toBe(false);
 });
 
-it("399日目に使えば延長され、最後に使ってから400日で失効する", async () => {
+it("最後に使ってから400日までは使え、401日で失効する", async () => {
   const start = Date.UTC(2027, 0, 1);
   const day = 86_400_000;
   const now = vi.spyOn(Date, "now").mockReturnValue(start);
   try {
     const cookie = await saveProfile();
-    for (const elapsed of [399, 798]) {
+    // 使った日時を書かない1日未満の再訪と、書く再訪のどちらからも400日使える。
+    for (const elapsed of [0.75, 400.75, 800.75]) {
       now.mockReturnValue(start + elapsed * day);
       expect(await (await get(cookie)).json()).toEqual(profile);
     }
-    now.mockReturnValue(start + 1198 * day);
+    now.mockReturnValue(start + 1201.75 * day);
     expect(await (await get(cookie)).json()).toBeNull();
     const response = await exports.default.fetch(host + "/api/account", {
       method: "PUT",

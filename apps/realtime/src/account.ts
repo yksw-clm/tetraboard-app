@@ -8,6 +8,8 @@ export interface Account {
 
 export const sessionMaxAge = 400 * 24 * 60 * 60;
 const day = 24 * 60 * 60 * 1000;
+// 最後に使った日時の記録は最大1日遅れるので、サーバーの期限には1日を足す。
+const sessionLifetime = sessionMaxAge * 1000 + day;
 
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -25,7 +27,7 @@ export async function findAccount(
      JOIN accounts ON accounts.id = sessions.account_id
      WHERE token_hash = ? AND used_at > ?`,
     )
-    .bind(hash, now - sessionMaxAge * 1000)
+    .bind(hash, now - sessionLifetime)
     .first<Profile & { id: string; used_at: number }>();
   if (row === null) return null;
   if (row.used_at <= now - day) {

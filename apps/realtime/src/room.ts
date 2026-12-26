@@ -31,6 +31,8 @@ type Snapshots = Map<WebSocket, Omit<Snapshot, "now">>;
 interface Attachment {
   readonly account: Account | null;
   readonly seenAt: number | null;
+  /** つないだあとに席を外された。古い画面の参加で席に戻さない。 */
+  readonly removed: boolean;
 }
 
 function attachment(socket: WebSocket): Attachment | null {
@@ -121,7 +123,7 @@ export class Room extends DurableObject {
       const auth = request.headers.get("tetraboard-auth");
       const account = auth === null ? null : (JSON.parse(decodeURIComponent(auth)) as Account);
       this.ctx.acceptWebSocket(server);
-      server.serializeAttachment({ account, seenAt: null } satisfies Attachment);
+      server.serializeAttachment({ account, seenAt: null, removed: false } satisfies Attachment);
     }
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -264,7 +266,7 @@ export class Room extends DurableObject {
         case "unready":
         case "changeSettings":
         case "remove":
-          this.#handleWaiting(message, member.account, seat, room, wallNow, reject);
+          this.#handleWaiting(message, member, seat, room, wallNow, reject);
           break;
         default:
           this.#handleMember(message, seat, room, context, wallNow, reject);
@@ -319,7 +321,7 @@ export class Room extends DurableObject {
 
   #handleWaiting(
     message: WaitingMessage,
-    account: Account | null,
+    { account, removed }: Attachment,
     seat: number,
     room: RoomInfo,
     now: number,
@@ -331,6 +333,7 @@ export class Room extends DurableObject {
       case "sit": {
         if (player !== undefined) return;
         if (account === null) return reject("no_account");
+        if (removed) return reject("seat_changed");
         if (room.players.length >= room.seatCount) return reject("full");
         const memberId = room.lastMemberId + 1;
         const players = [
@@ -373,6 +376,12 @@ export class Room extends DurableObject {
             now,
           ),
         );
+        for (const peer of this.ctx.getWebSockets()) {
+          const member = attachment(peer);
+          if (member?.account?.id === target.id) {
+            peer.serializeAttachment({ ...member, removed: true } satisfies Attachment);
+          }
+        }
         break;
       }
     }
