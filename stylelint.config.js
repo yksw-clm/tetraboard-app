@@ -3,7 +3,7 @@ export default {
   reportDescriptionlessDisables: true,
   reportNeedlessDisables: true,
   overrides: [
-    { files: ["**/*.svelte"], customSyntax: "postcss-html" },
+    { files: ["**/*.svelte"], customSyntax: "./lint/svelte-syntax.js" },
     {
       files: ["packages/design/tokens.css", "games/*/ui/theme.css"],
       rules: { "property-disallowed-list": null },

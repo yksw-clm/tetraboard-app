@@ -57,6 +57,18 @@ test.each([
   ],
   ["独自の変数", "<style>p { --local: red; }</style>", "property-disallowed-list"],
   ["インラインの色", '<p style="color: red">例</p>', "value-type-custom-property-required-list"],
+  ["style: の色", '<p style:color="red">例</p>', "value-type-custom-property-required-list"],
+  [
+    "style: の文字サイズ",
+    '<p style:font-size="18px">例</p>',
+    "declaration-property-value-allowed-list",
+  ],
+  ["SVG の色", '<svg fill="#123456"></svg>', "value-type-custom-property-required-list"],
+  [
+    "SVG の文字サイズ",
+    '<svg><text font-size="18">例</text></svg>',
+    "declaration-property-value-allowed-list",
+  ],
 ])("%sを検出する", async (_example, code, rule) => {
   const result = await stylelint.lint({ code, codeFilename });
 
@@ -70,7 +82,10 @@ test("役割に合うトークンと部品固有の寸法を使うと通る", as
   const result = await stylelint.lint({
     codeFilename,
     code: `
-      <p style="color: var(--color-text)">例</p>
+      <p style="color: var(--color-text)" style:font-size="var(--text-m)">例</p>
+      <p style:--size={size} style:width="{width}px">例</p>
+      <svg fill="none" stroke="currentColor" stroke-width="2"></svg>
+      <Icon fill="#123456" />
       <style>
         p {
           width: 218px;
