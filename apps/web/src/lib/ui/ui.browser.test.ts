@@ -1,12 +1,13 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
-import { chromium, type Browser } from "playwright-core";
+import { chromium, type Browser, type Page } from "playwright-core";
 import { afterAll, beforeAll, expect, test } from "vitest";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 let server: ChildProcess | undefined;
 let browser: Browser;
+let keyboardPage: Page;
 let url: string;
 
 beforeAll(async () => {
@@ -28,6 +29,13 @@ beforeAll(async () => {
   });
   url = `http://127.0.0.1:${port}/parts`;
   browser = await chromium.launch({ channel: "chrome" });
+
+  // 初回の変換と画面の起動は、キーボード操作の検査とは別に待つ。
+  keyboardPage = await browser.newPage();
+  await keyboardPage.goto(url, { timeout: 15_000 });
+  await keyboardPage
+    .getByRole("button", { name: "ルームを作る窓を開く", disabled: false })
+    .waitFor({ timeout: 10_000 });
 }, 30_000);
 
 afterAll(async () => {
@@ -40,12 +48,10 @@ afterAll(async () => {
 });
 
 test("キーボードでルーム設定を編集し、Esc を続けて押しても元のボタンに戻る", async () => {
-  const page = await browser.newPage();
+  const page = keyboardPage;
   page.setDefaultTimeout(4_000);
   try {
-    await page.goto(url);
     const opener = page.getByRole("button", { name: "ルームを作る窓を開く" });
-    await expect.poll(() => opener.isEnabled()).toBe(true);
     const inputFocus = await page.evaluateHandle(() => {
       const events = { count: 0 };
       document.addEventListener("focusin", ({ target }) => {
