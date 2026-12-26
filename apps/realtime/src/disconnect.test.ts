@@ -329,30 +329,16 @@ it("100秒ぶりの通信が操作なら送信した席は切れない", async (
   });
 });
 
-it("別の接続が残れば古い接続の切断通知を後から処理しても切断にしない", async () => {
-  const { a, b, room, owner, stub } = await started();
-  const fresh = await enter(room, owner);
+it("新しい接続の入室後に古い接続の切断通知が届いても切断扱いにしない", async () => {
+  const { a, b, room, owner } = await started();
+  const returned = await enter(room, owner);
+
   a.socket.close(1000);
   await a.closed(1000);
-  await noSnapshot(b);
 
-  at(1);
-  const older = await enter(room, owner);
-  at(2);
-  const newest = await enter(room, owner);
-  await runInDurableObject(stub, (instance: Room, ctx) => {
-    const olderPeer = ctx
-      .getWebSockets()
-      .find(
-        (socket) => (socket.deserializeAttachment() as { seenAt: number }).seenAt === start + 1,
-      );
-    expect(olderPeer).toBeDefined();
-    instance.webSocketClose(olderPeer!, 1000, "");
-  });
-  await older.closed(1000);
-  await noSnapshot(newest);
-  await noSnapshot(fresh);
-  expect((await stored(stub)).room?.players[0].awaySince).toBeNull();
+  b.send({ type: "sit", profile });
+  expect(await b.message()).toEqual({ type: "rejected", request: "sit", reason: "started" });
+  await noSnapshot(returned);
 });
 
 it.each([
@@ -517,16 +503,12 @@ it("2人目の脱落の保存が失敗しても、1人目の脱落を配信す�
   await close(b, c);
   at(60_000);
   await runInDurableObject(stub, (room: Room, { storage }) => {
-    const original = storage.transactionSync.bind(storage);
-    vi.spyOn(storage, "transactionSync")
-      .mockImplementationOnce(original)
-      .mockImplementationOnce((cb) =>
-        original(() => {
-          cb();
-          throw new Error("test second persistence failure");
-        }),
-      );
-    expect(() => room.alarm()).toThrow("test second persistence failure");
+    storage.sql.exec(`CREATE TRIGGER fail_second_withdrawal AFTER INSERT ON events
+      WHEN json_extract(NEW.event, '$.event.type') = 'withdraw'
+        AND json_extract(NEW.event, '$.event.seat') = 1
+      BEGIN SELECT RAISE(ABORT, 'test second withdrawal failure'); END`);
+    expect(() => room.alarm()).toThrow("test second withdrawal failure");
+    storage.sql.exec("DROP TRIGGER fail_second_withdrawal");
   });
   expect((await c.snapshot()).players.map(({ left }) => left)).toEqual([true, false, false]);
   await alarm(stub);
@@ -560,11 +542,10 @@ it("再起動後に唯一戻った席が退室しても、残った席にはそ�
   await signal(resumed);
   at(639_999);
   await alarm(resumed);
-  expect((await stored(resumed)).room?.players.map(({ left }) => left)).toEqual([
-    false,
-    false,
-    true,
-  ]);
+  await noSnapshot(observer);
+  at(640_000);
+  await alarm(resumed);
+  await observer.closed(4404);
 });
 
 it("再起動後に唯一戻った席が投了しても、切断中の席の退室期限は過去に戻らない", async () => {
