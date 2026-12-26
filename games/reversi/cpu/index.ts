@@ -13,7 +13,7 @@ type Scoring = (board: Board, seat: Seat, square: Square) => number;
 
 function choose(score: Scoring, noise: number): ChooseAction<ReversiTypes> {
   return ({ board, turn }, seat, random) => {
-    if (turn?.seat !== seat) return null;
+    if (turn?.seat !== seat) throw new Error("CPU の席に番がありません");
 
     let best = null;
     let bestScore = -Infinity;

@@ -29,8 +29,8 @@ function play(seed: number, levels: readonly (keyof typeof reversiCpu)[]) {
   return state.outcome;
 }
 
-function position(top: string, second: string, third: string) {
-  const board = Array.from((top + second + third).padEnd(64, "."), (cell): Seat | null =>
+function position(rows: string) {
+  const board = Array.from(rows.replaceAll("/", ""), (cell): Seat | null =>
     cell === "." ? null : Number(cell),
   );
   return { ...opening, board };
@@ -41,28 +41,31 @@ test.each(["easy", "normal"] as const)("%s は合法手だけで終局する", (
 });
 
 test.each([0, 1 - Number.EPSILON])("やさしいは角を取る (乱数 %s)", (edge) => {
-  const view = position(".10.....", "........", "....01..");
-  expect(legalMoves(view.board, 0)).toEqual([0, 22]);
-  expect(reversiCpu.easy(view, 0, () => edge)).toEqual({ square: 0 });
+  const view = position("......../......../.1..1.../..110..0/.000000./..0.0111/......1./........");
+  const rival = legalMoves(view.board, 0).indexOf(8);
+  expect(rival).toBeGreaterThanOrEqual(0);
+  expect(reversiCpu.easy(view, 0, randomFor(rival, edge))).toEqual({ square: 63 });
 });
 
 test("ふつうは相手に角を渡す手を避ける", () => {
-  const view = position(".0.1....", "..1.....", "..0.01..");
-  const moves = legalMoves(view.board, 0);
-  const givesCorner = moves.filter((square) => {
-    const board = place(view.board, 0, square, flippedBy(view.board, 0, square));
-    return legalMoves(board, 1).includes(0);
-  });
-  expect(givesCorner).toContain(2);
-  expect(moves.length).toBeGreaterThan(givesCorner.length);
-  const action = reversiCpu.normal(view, 0, () => 0);
-  expect(action).not.toBeNull();
-  expect(givesCorner).not.toContain(action?.square);
+  const view = position("......../.0....../..0...../.11111../...00.../....0.../......../........");
+  const repliesAfter = (square: number) =>
+    legalMoves(place(view.board, 0, square, flippedBy(view.board, 0, square)), 1);
+
+  expect(legalMoves(view.board, 0)).toContain(17);
+  expect(repliesAfter(17)).toContain(0);
+  expect(repliesAfter(19)).not.toContain(0);
+  expect(reversiCpu.normal(view, 0, () => 0)).toEqual({ square: 19 });
 });
 
-function randomFor(candidate: number) {
+test("番でない席を渡すと例外になる", () => {
+  const view = reversi.view(opening, 1);
+  expect(() => reversiCpu.easy(view, 1, () => 0)).toThrow("CPU の席に番がありません");
+});
+
+function randomFor(candidate: number, value = 0.99) {
   let index = 0;
-  return () => (index++ === candidate ? 0.99 : 0);
+  return () => (index++ === candidate ? value : 0);
 }
 
 test.each(["easy", "normal"] as const)("%s は渡された乱数に従って選ぶ", (level) => {
