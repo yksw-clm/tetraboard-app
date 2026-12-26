@@ -5,7 +5,7 @@ export default {
   overrides: [
     { files: ["**/*.svelte"], customSyntax: "./lint/svelte-syntax.js" },
     {
-      files: ["packages/design/tokens.css", "games/*/ui/theme.css"],
+      files: ["packages/design/tokens.css"],
       rules: { "property-disallowed-list": null },
     },
   ],
@@ -32,7 +32,7 @@ export default {
       "/^(margin|padding|gap|row-gap|column-gap)/": ["/^--space-/"],
       "/radius$/": ["/^--radius-/"],
       "font-size": ["/^--text-/"],
-      "/color$/": ["/^--(color|stone)-/"],
+      "/color$/": ["/^--color-/"],
     },
     "declaration-property-value-allowed-list": {
       "font-weight": ["/^var\\(--weight-/", "inherit"],
