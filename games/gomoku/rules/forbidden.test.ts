@@ -28,6 +28,7 @@ test.each([
   ["伸ばす手が同時に五連を作る三は数えない", "f8 g8 h9 h10 e4 e5 e6 e7 i4 i5 i6 i7", "", []],
   ["伸ばす手（g9）が三三になる三は数えない", "g7 i7 f8 g8 f10 h10", "", []],
   ["三三と四四を両方返す", "e8 f8 g8 e5 f6 g7 h9 h10 i7 j6", "", ["double_three", "double_four"]],
+  ["四四と長連を両方返す", "e8 f8 g8 i8 j8 h9 h10 h11 i9 j10 k11", "", ["double_four", "overline"]],
 ])("%s", (_name, black, white, reasons) => {
   let board = emptyBoard;
   for (const [seat, coordinates] of [black, white].entries()) {

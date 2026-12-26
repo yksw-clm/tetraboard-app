@@ -176,6 +176,27 @@ test.each([
   expect(replay(gomoku, record)).toEqual(state);
 });
 
+test("黒の打てる点がなくても、白の番なら続く", () => {
+  const { events } = play(blockedMoves);
+  const placed = events.filter(
+    (event) => event.type === "placed" && event.square !== squareOf("m7"),
+  );
+  const state = replay(gomoku, {
+    settings,
+    seatCount: 2,
+    events: [...placed, { type: "turnStarted", turn: { seat: 0, number: 42 } }],
+  });
+
+  const step = act(
+    gomoku,
+    state,
+    { seat: 0, turn: 42, action: { square: squareOf("m7") } },
+    context,
+  );
+
+  expect(step).toMatchObject({ ok: true, state: { turn: { seat: 1, number: 43 }, outcome: null } });
+});
+
 test("最後の空点で五連ができれば勝つ", () => {
   const events: Event[] = Array.from({ length: 224 }, (_, index) => {
     const square = index + 1;

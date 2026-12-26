@@ -92,7 +92,7 @@ export const gomoku: Game<GomokuTypes> = {
     return { ok: true, events };
   },
   withdraw: (state, seat, reason) =>
-    state.outcome !== null || state.withdrawn?.seat === seat
+    state.withdrawn?.seat === seat
       ? []
       : [
           { type: "withdrew", seat, reason },
