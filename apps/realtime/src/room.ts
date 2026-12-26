@@ -10,6 +10,7 @@ import {
   hasPlayers,
   leavesAt,
   nextLeave,
+  preserveLeaveGrace,
   withPlayers,
   type Player,
   type RoomInfo,
@@ -57,10 +58,16 @@ export class Room extends DurableObject {
   #save(room: RoomInfo, change?: MatchChange): void {
     const { storage } = this.ctx;
     const match = change?.match ?? this.#match;
-    const active = hasPlayers(room);
-    const deadline = active ? this.#nextWake(room, match) : null;
+    const previous = this.#room;
+    // 終局時だけ猶予の起点を切断中の席に引き継ぎ、以後は各席で数える。
+    const saved =
+      change?.match.ended === true && previous !== undefined && this.#match?.ended === false
+        ? preserveLeaveGrace(room, previous.attendanceChangedAt)
+        : room;
+    const active = hasPlayers(saved);
+    const deadline = active ? this.#nextWake(saved, match) : null;
     storage.transactionSync(() => {
-      if (room !== this.#room) storage.kv.put("room", room);
+      if (saved !== previous) storage.kv.put("room", saved);
       if (this.#room === undefined) {
         createEventsTable(storage.sql);
       }
@@ -71,7 +78,7 @@ export class Room extends DurableObject {
         void storage.setAlarm(deadline);
       }
     });
-    this.#room = active ? room : undefined;
+    this.#room = active ? saved : undefined;
     this.#match = active ? match : undefined;
   }
 

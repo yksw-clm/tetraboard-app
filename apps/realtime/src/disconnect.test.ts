@@ -251,30 +251,45 @@ it("3席が全員切れて戻らなければ、最後の切断から5分後に�
   ]);
 });
 
-it.each([true, false])(
-  "切断中に5分以上停止しても即脱落しない（Alarm が先 %s）",
-  async (alarmFirst) => {
-    const { a, b, room, guest } = await started(1_000_000);
-    await close(a, b);
-    await abortAllDurableObjects();
-    await b.closed(1006);
-    const resumed = exports.Room.getByName(room);
-    at(330_000);
-    if (alarmFirst) await alarm(resumed);
-    const after = await stored(resumed);
-    expect(after.alarm).toBe(start + (alarmFirst ? 630_000 : 60_000));
-    const observer = alarmFirst ? await enter(room) : null;
-    expect(observer?.initial.players.map(({ leavesAt }) => leavesAt)).toEqual(
-      alarmFirst ? [start + 630_000, start + 630_000] : undefined,
-    );
-    const returned = await enter(room, guest);
-    expect(returned.initial.players[0]).toMatchObject({ left: false, leavesAt: start + 390_000 });
-    expect((await stored(resumed)).events).toHaveLength(1);
-    at(390_000);
-    await alarm(resumed);
-    reason(await returned.snapshot(), 0, "disconnected");
-  },
-);
+async function stoppedWhileAway() {
+  const { a, b, room, guest } = await started(1_000_000);
+  await close(a, b);
+  await abortAllDurableObjects();
+  await b.closed(1006);
+  at(330_000);
+  return { room, guest, resumed: exports.Room.getByName(room) };
+}
+
+it("切断中に5分以上停止し、先に Alarm が動いても即脱落しない", async () => {
+  const { room, guest, resumed } = await stoppedWhileAway();
+
+  await alarm(resumed);
+  expect((await stored(resumed)).alarm).toBe(start + 630_000);
+  const observer = await enter(room);
+  expect(observer.initial.players.map(({ leavesAt }) => leavesAt)).toEqual([
+    start + 630_000,
+    start + 630_000,
+  ]);
+
+  const returned = await enter(room, guest);
+  expect(returned.initial.players[0]).toMatchObject({ left: false, leavesAt: start + 390_000 });
+  expect((await stored(resumed)).events).toHaveLength(1);
+  at(390_000);
+  await alarm(resumed);
+  reason(await returned.snapshot(), 0, "disconnected");
+});
+
+it("切断中に5分以上停止し、先に相手が戻っても即脱落しない", async () => {
+  const { room, guest, resumed } = await stoppedWhileAway();
+  expect((await stored(resumed)).alarm).toBe(start + 60_000);
+
+  const returned = await enter(room, guest);
+  expect(returned.initial.players[0]).toMatchObject({ left: false, leavesAt: start + 390_000 });
+  expect((await stored(resumed)).events).toHaveLength(1);
+  at(390_000);
+  await alarm(resumed);
+  reason(await returned.snapshot(), 0, "disconnected");
+});
 
 it("接続中に再起動したら先に戻った席を待つ側とする", async () => {
   const { a, b, room, guest } = await started();
@@ -506,6 +521,44 @@ it("作っただけのルームも5分で消える", async () => {
   });
 });
 
+it("終局後に相手が切断して復帰しても、先に切れた席は元の期限で退室する", async () => {
+  const { a, b, room, guest, stub } = await started();
+  a.send({ type: "resign" });
+  await Promise.all([a.snapshot(), b.snapshot()]);
+  const observer = await enter(room);
+  const initial = await close(a, observer);
+  await b.snapshot();
+  await signal(stub);
+
+  at(240_000);
+  const afterClose = await close(b, observer);
+  at(270_000);
+  const returned = await enter(room, guest);
+  await observer.snapshot();
+
+  expect([initial, afterClose, returned.initial].map(({ players }) => players[0].leavesAt)).toEqual(
+    [start + 300_000, start + 300_000, start + 300_000],
+  );
+  at(300_000);
+  await alarm(stub);
+  expect((await returned.snapshot()).players[0]).toMatchObject({ left: true, leavesAt: null });
+});
+
+it("終局後に本人が戻って再び切れたら、その時点から5分を数える", async () => {
+  const { a, b, room, owner, stub } = await started();
+  a.send({ type: "resign" });
+  await Promise.all([a.snapshot(), b.snapshot()]);
+  expect((await close(a, b)).players[0].leavesAt).toBe(start + 300_000);
+  await signal(stub);
+
+  at(200_000);
+  const returned = await enter(room, owner);
+  expect((await b.snapshot()).players[0].leavesAt).toBeNull();
+  at(210_000);
+
+  expect((await close(returned, b)).players[0].leavesAt).toBe(start + 510_000);
+});
+
 it("終局後は切断した席ごとに5分で退室し、戻った退室者はルームを延ばさない", async () => {
   const { a, b, room, owner, stub } = await started();
   a.send({ type: "resign" });
@@ -628,6 +681,7 @@ it("再起動後に唯一戻った席が投了しても、切断中の席の退�
   reason(ended, 1, "resigned");
   expect(ended.players[0]).toMatchObject({ left: false, leavesAt: start + 630_000 });
   const resumed = exports.Room.getByName(room);
+  await evictDurableObject(resumed);
   await signal(resumed);
   at(629_999);
   await alarm(resumed);

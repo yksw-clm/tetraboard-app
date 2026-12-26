@@ -43,10 +43,22 @@ export function attend(room: RoomInfo, present: ReadonlySet<string>, now: number
     : withPlayers(room, players, now);
 }
 
+export function preserveLeaveGrace(room: RoomInfo, attendanceChangedAt: number): RoomInfo {
+  const players = room.players.map((player) => {
+    if (player.left || player.awaySince === null || player.awaySince >= attendanceChangedAt) {
+      return player;
+    }
+    return { ...player, awaySince: attendanceChangedAt };
+  });
+  return players.every((player, seat) => player === room.players[seat])
+    ? room
+    : { ...room, players };
+}
+
 export function leavesAt(room: RoomInfo, player: Player, playing: boolean): number | null {
   if (player.left || player.awaySince === null) return null;
-  if (!room.started) return player.awaySince + unattendedGrace;
-  const grace = playing && hasConnectedPlayer(room.players) ? attendedGrace : unattendedGrace;
+  if (!room.started || !playing) return player.awaySince + unattendedGrace;
+  const grace = hasConnectedPlayer(room.players) ? attendedGrace : unattendedGrace;
   return Math.max(player.awaySince, room.attendanceChangedAt) + grace;
 }
 
