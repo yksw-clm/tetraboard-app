@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./rules": "./rules/index.ts"
+    "./rules": "./rules/index.ts",
+    "./cpu": "./cpu/index.ts"
   },
   "scripts": {
     "typecheck": "tsc"
