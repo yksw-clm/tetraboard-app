@@ -4,10 +4,7 @@ export type Seat = number;
 /** 観戦者を null にしないのは、席 0 と取り違える書き方（!viewer など）を避けるため。 */
 export type Viewer = Seat | "spectator";
 
-/**
- * 記録に残り、あとから調べ直せないので、本人から見て違う出来事は分けておく。
- * "timeout" は持ち時間の部品だけが渡す。判定をサーバーに委ねるため、外から届いた値を withdraw に渡さない。
- */
+/** 記録に残り、あとから調べ直せないので、本人から見て違う出来事は分けておく。 */
 export type WithdrawReason = "resigned" | "left" | "disconnected" | "timeout";
 
 /** 規則の関数は、時刻と乱数をここからだけ受け取る。 */

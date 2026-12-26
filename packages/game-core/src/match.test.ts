@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { expect, expectTypeOf, test, vi } from "vitest";
 import {
   act,
   expire,
@@ -142,4 +142,9 @@ test("個別の型のゲームを型変換せず登録して動かせる", () =>
   expect(selected.view(replay(selected, { settings, seatCount: 1, events: step.events }), 0)).toBe(
     1,
   );
+});
+
+test("時間切れの理由は規則が受け取り、対局の withdraw には渡せない", () => {
+  expectTypeOf<"timeout">().toExtend<Parameters<typeof game.withdraw>[2]>();
+  expectTypeOf<"timeout">().not.toExtend<Parameters<typeof withdraw>[3]>();
 });
