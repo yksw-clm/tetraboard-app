@@ -21,7 +21,7 @@ const directions = [
 const opening = Array<Seat | null>(size).fill(null);
 opening[27] = opening[36] = 1;
 opening[28] = opening[35] = 0;
-export const initialBoard: Board = Object.freeze(opening);
+export const initialBoard: Board = opening;
 
 export function flippedBy(board: Board, seat: Seat, square: Square): readonly Square[] {
   const flipped: Square[] = [];
@@ -42,7 +42,10 @@ export function flippedBy(board: Board, seat: Seat, square: Square): readonly Sq
       r += dr;
       c += dc;
     }
-    if (r < 0 || r >= width || c < 0 || c >= width || board[r * width + c] !== seat) {
+    if (
+      flipped.length > start &&
+      (r < 0 || r >= width || c < 0 || c >= width || board[r * width + c] !== seat)
+    ) {
       flipped.length = start;
     }
   }
@@ -52,7 +55,7 @@ export function flippedBy(board: Board, seat: Seat, square: Square): readonly Sq
 export function legalMoves(board: Board, seat: Seat): readonly Square[] {
   const moves: Square[] = [];
   for (let square = 0; square < size; square++) {
-    if (board[square] === null && flippedBy(board, seat, square).length > 0) {
+    if (flippedBy(board, seat, square).length > 0) {
       moves.push(square);
     }
   }

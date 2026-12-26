@@ -76,6 +76,15 @@ test.each([
   ).toEqual([]);
 });
 
+test.each([0, 1])("席 %i の石で埋まったマスには置けない", (owner) => {
+  const board = position([
+    [27, owner],
+    [28, 1],
+    [29, 0],
+  ]);
+  expect(flippedBy(board, 0, 27)).toEqual([]);
+});
+
 test("初期局面の合法手をマス番号順に返す", () => {
   expect(legalMoves(initialBoard, 0)).toEqual([19, 26, 37, 44]);
   expect(legalMoves(initialBoard, 1)).toEqual([20, 29, 34, 43]);
