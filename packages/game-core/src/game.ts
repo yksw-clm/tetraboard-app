@@ -5,7 +5,7 @@ export type Seat = number;
 export type Viewer = Seat | "spectator";
 
 /** 記録に残り、あとから調べ直せないので、本人から見て違う出来事は分けておく。 */
-export type WithdrawReason = "resigned" | "left" | "disconnected";
+export type WithdrawReason = "resigned" | "left" | "disconnected" | "timeout";
 
 /** 規則の関数は、時刻と乱数をここからだけ受け取る。 */
 export interface Context {

@@ -14,7 +14,6 @@ import {
   type Seat,
   type Step,
   type Viewer,
-  type WithdrawReason,
 } from "../src/index.ts";
 
 function freeze(value: unknown): void {
@@ -125,7 +124,7 @@ export class MemoryRoom<T extends GameTypes> {
     return result.ok ? { ok: true } : result;
   }
 
-  withdraw(seat: Seat, reason: WithdrawReason, context: Context): void {
+  withdraw(seat: Seat, reason: Parameters<typeof withdraw>[3], context: Context): void {
     this.expire(context);
     this.save(withdraw(this.game, this.state(), seat, reason, context));
   }

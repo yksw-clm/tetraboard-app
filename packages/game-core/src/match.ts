@@ -57,7 +57,7 @@ export function withdraw<T extends GameTypes>(
   game: Game<T>,
   state: T["state"],
   seat: Seat,
-  reason: WithdrawReason,
+  reason: Exclude<WithdrawReason, "timeout">,
   context: Context,
 ): Step<T> {
   assertNotExpired(game, state, context);
