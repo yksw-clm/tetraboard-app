@@ -99,8 +99,10 @@ export default {
       if (!upgrade) return new Response(null, { status: 426 });
       const account = token === null ? null : await findAccount(env.DB, token, now);
       const headers = new Headers({ Upgrade: "websocket" });
-      if (account !== null)
+      if (account !== null) {
+        // Workers Logs は名前に auth を含むヘッダーの値を伏せる。
         headers.set("tetraboard-auth", encodeURIComponent(JSON.stringify(account)));
+      }
       return ctx.exports.Room.getByName(route[1]).fetch(new Request(request.url, { headers }));
     }
     return new Response(null, { status: 404 });

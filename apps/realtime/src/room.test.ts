@@ -86,7 +86,7 @@ it("知らない番号に接続しても表を作らない", async () => {
   });
 });
 
-it("参加順に座り、満席は観戦でき", async () => {
+it("参加順に座り、満席なら観戦になる", async () => {
   const { room } = await create();
   const other = { ...profile, icon: "unknown-icon" };
   const second = await enter(room, await saveProfile(other));

@@ -5,6 +5,7 @@ function secure(request: Request): boolean {
 }
 
 export function readSessionToken(request: Request): string | null {
+  // HTTPS で session も読むと、__Host- によるサブドメインからの上書き防止が効かなくなる。
   const name = secure(request) ? "__Host-session" : "session";
   const prefix = name + "=";
   const cookie = request.headers
@@ -19,5 +20,6 @@ export function readSessionToken(request: Request): string | null {
 export function sessionCookie(request: Request, token: string): string {
   const https = secure(request);
   const name = https ? "__Host-session" : "session";
+  // 連携先から戻る最初のリクエストに Cookie が要るため Lax を使う。
   return `${name}=${token}; Path=/; Max-Age=${sessionMaxAge}; HttpOnly; SameSite=Lax${https ? "; Secure" : ""}`;
 }

@@ -58,8 +58,3 @@ export function validateProfile(input: unknown): Profile | ProfileError {
 
   return { name: input.name.normalize("NFC").trim().replace(/\s+/gu, " "), icon: input.icon };
 }
-
-export function parseProfile(input: unknown): Profile | null {
-  const result = validateProfile(input);
-  return typeof result === "string" ? null : result;
-}
