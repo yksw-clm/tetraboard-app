@@ -31,8 +31,6 @@ type Snapshots = Map<WebSocket, Omit<Snapshot, "now">>;
 interface Attachment {
   readonly account: Account | null;
   readonly seenAt: number | null;
-  /** つないだあとに席を外された。古い画面の参加で席に戻さない。 */
-  readonly removed: boolean;
 }
 
 function attachment(socket: WebSocket): Attachment | null {
@@ -102,6 +100,7 @@ export class Room extends DurableObject {
       attendanceChangedAt: now,
       settingsVersion: 0,
       lastMemberId: room.players.length,
+      removed: [],
       startsAt: null,
       players: room.players.map((player, index) => ({
         ...player,
@@ -123,7 +122,7 @@ export class Room extends DurableObject {
       const auth = request.headers.get("tetraboard-auth");
       const account = auth === null ? null : (JSON.parse(decodeURIComponent(auth)) as Account);
       this.ctx.acceptWebSocket(server);
-      server.serializeAttachment({ account, seenAt: null, removed: false } satisfies Attachment);
+      server.serializeAttachment({ account, seenAt: null } satisfies Attachment);
     }
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -203,6 +202,7 @@ export class Room extends DurableObject {
         game: room.game,
         settings: room.settings,
         settingsVersion: room.settingsVersion,
+        removals: room.removed.length,
         startsAt: room.startsAt,
         seatCount: room.seatCount,
         players,
@@ -266,7 +266,7 @@ export class Room extends DurableObject {
         case "unready":
         case "changeSettings":
         case "remove":
-          this.#handleWaiting(message, member, seat, room, wallNow, reject);
+          this.#handleWaiting(message, member.account, seat, room, wallNow, reject);
           break;
         default:
           this.#handleMember(message, seat, room, context, wallNow, reject);
@@ -321,7 +321,7 @@ export class Room extends DurableObject {
 
   #handleWaiting(
     message: WaitingMessage,
-    { account, removed }: Attachment,
+    account: Account | null,
     seat: number,
     room: RoomInfo,
     now: number,
@@ -333,7 +333,9 @@ export class Room extends DurableObject {
       case "sit": {
         if (player !== undefined) return;
         if (account === null) return reject("no_account");
-        if (removed) return reject("seat_changed");
+        if (room.removed.includes(account.id, message.removals)) {
+          return reject("seat_changed");
+        }
         if (room.players.length >= room.seatCount) return reject("full");
         const memberId = room.lastMemberId + 1;
         const players = [
@@ -371,17 +373,11 @@ export class Room extends DurableObject {
         if (target === undefined || target.id === player.id) return reject("not_found");
         this.#save(
           withPlayers(
-            room,
+            { ...room, removed: [...room.removed, target.id] },
             room.players.filter((candidate) => candidate !== target),
             now,
           ),
         );
-        for (const peer of this.ctx.getWebSockets()) {
-          const member = attachment(peer);
-          if (member?.account?.id === target.id) {
-            peer.serializeAttachment({ ...member, removed: true } satisfies Attachment);
-          }
-        }
         break;
       }
     }

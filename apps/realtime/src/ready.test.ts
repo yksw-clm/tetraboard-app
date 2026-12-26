@@ -53,7 +53,7 @@ function snapshots(...clients: Client[]) {
 }
 
 async function seat(client: Client, ...witnesses: Client[]) {
-  client.send({ type: "sit" });
+  client.sit();
   return snapshots(client, ...witnesses);
 }
 
@@ -73,7 +73,7 @@ async function counting() {
   return room;
 }
 
-async function rejection(client: Pick<Client, "send" | "message">, request: ClientMessage) {
+async function rejection(client: Client, request: ClientMessage) {
   client.send(request);
   const message = await client.message();
   expect(message).toMatchObject({ type: "rejected", request: request.type });
@@ -386,6 +386,7 @@ it("Alarm が遅れても先手の持ち時間は全て残る", async () => {
 });
 
 it.each([
+  ["sit", '{"type":"sit"}'],
   ["ready の版", '{"type":"ready","settingsVersion":"0","memberId":1}'],
   ["ready の番号", '{"type":"ready","settingsVersion":0}'],
   ["changeSettings", '{"type":"changeSettings"}'],
@@ -454,9 +455,9 @@ it("観戦者には待機中は spectator、開始後は started を先に返す
 
 it("別のタブで座り直すと、前の席の画面からの準備完了を断る", async () => {
   const { a, b, room, guest, remove } = await filled();
-  a.send(remove);
-  await a.snapshot();
   const tab = await enter(room, guest);
+  a.send(remove);
+  await snapshots(a, tab);
   await seat(tab, a);
 
   b.ready();
@@ -467,32 +468,28 @@ it("別のタブで座り直すと、前の席の画面からの準備完了を�
   expect((await a.snapshot()).players[1].ready).toBe(true);
 });
 
-it.each(["入室済み", "入室前"])(
-  "席を外される前からある接続（%s）の参加は、休止を挟んでも断る",
-  async (state) => {
-    const { a, b, room, guest, remove, stub } = await filled();
-    const tab = await connect(room, guest);
-    if (state === "入室済み") {
-      tab.send({ type: "enter" });
-      await tab.snapshot();
-    }
-    a.send(remove);
-    await snapshots(a, b);
-    await evictDurableObject(stub);
-    if (state === "入室前") tab.send({ type: "enter" });
-    expect((await tab.snapshot()).you).toBe("spectator");
+it("席を外される前に押した参加は、外されたあとにつないでも断り、押し直すと座れる", async () => {
+  const { a, b, room, guest, remove, stub } = await filled();
+  const pressed = { type: "sit", removals: b.initial.removals } as const;
+  a.send(remove);
+  await a.snapshot();
+  await evictDurableObject(stub);
+  const returned = await enter(room, guest);
+  expect(returned.initial).toMatchObject({ you: "spectator", removals: pressed.removals + 1 });
 
-    expect(await rejection(tab, { type: "sit" })).toBe("seat_changed");
-  },
-);
+  expect(await rejection(returned, pressed)).toBe("seat_changed");
 
-it("人が外されても、前から観戦している別の人はそのまま座れる", async () => {
+  const [seated] = await seat(returned, a);
+  expect(seated.you).toBe(1);
+});
+
+it("別の人が外される前に押した参加では、そのまま座れる", async () => {
   const { a, b, room, remove } = await filled();
   const observer = await enter(room);
   a.send(remove);
   await snapshots(a, b, observer);
 
-  const [seated] = await seat(observer, a, b);
+  observer.send({ type: "sit", removals: observer.initial.removals });
 
-  expect(seated.you).toBe(1);
+  expect((await observer.snapshot()).you).toBe(1);
 });

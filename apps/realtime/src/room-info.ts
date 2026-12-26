@@ -14,6 +14,8 @@ export interface RoomInfo {
   readonly settings: unknown;
   readonly settingsVersion: number;
   readonly lastMemberId: number;
+  /** ホストが席から外したアカウント。古い順で、同じ人が何度も入りうる。 */
+  readonly removed: readonly string[];
   readonly startsAt: number | null;
   readonly seatCount: number;
   readonly players: readonly Player[];

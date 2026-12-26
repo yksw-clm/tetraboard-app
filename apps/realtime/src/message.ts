@@ -11,8 +11,11 @@ export function parseMessage(data: string | ArrayBuffer): ClientMessage | null {
   if (input === null || typeof input !== "object" || !("type" in input)) return null;
   switch (input.type) {
     case "enter":
+      return { type: "enter" };
     case "sit":
-      return { type: input.type };
+      return "removals" in input && typeof input.removals === "number"
+        ? { type: "sit", removals: input.removals }
+        : null;
     case "ready":
       return "settingsVersion" in input &&
         typeof input.settingsVersion === "number" &&

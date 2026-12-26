@@ -91,14 +91,14 @@ it("参加順に座り、満席なら観戦になる", async () => {
   const other = { ...profile, icon: "unknown-icon" };
   const second = await enter(room, await saveProfile(other));
   const third = await enter(room);
-  second.send({ type: "sit" });
+  second.sit();
   expect(await second.snapshot()).toMatchObject({
     you: 1,
     players: [{ profile }, { profile: other }],
   });
   expect((await third.snapshot()).you).toBe("spectator");
 
-  third.send({ type: "sit" });
+  third.sit();
   expect(await third.message()).toEqual({ type: "rejected", request: "sit", reason: "full" });
 });
 
@@ -111,13 +111,17 @@ it("退室した人の全タブを閉じ、空いた席に座れる", async () =
   third.send({ type: "leave", started: false });
   expect(await third.message()).toMatchObject({ type: "rejected", request: "leave" });
 
-  first.send({ type: "sit" });
+  first.sit();
   await Promise.all([first.snapshot(), duplicate.snapshot(), third.snapshot()]);
   first.send({ type: "leave", started: false });
   await Promise.all([first.closed(1000), duplicate.closed(1000)]);
-  expect(await third.snapshot()).toMatchObject({ you: "spectator", players: [{ profile }] });
+  expect(await third.snapshot()).toMatchObject({
+    you: "spectator",
+    removals: third.initial.removals,
+    players: [{ profile }],
+  });
 
-  third.send({ type: "sit" });
+  third.sit();
   expect(await third.snapshot()).toMatchObject({ you: 1, players: [{ profile }, { profile }] });
 });
 
@@ -178,7 +182,7 @@ it.each([
   "{",
   new ArrayBuffer(1),
   JSON.stringify({ type: "enter", extra: "a".repeat(4096) }),
-  '{"type":"sit","profile":{}}',
+  '{"type":"sit","removals":0}',
 ])("不正な通信の接続だけを閉じる", async (data) => {
   const { room, owner } = await create();
   const first = await enter(room, owner);
@@ -228,13 +232,11 @@ it("両方の受け手の通信に Cookie、ハッシュ、アカウント番号
   const client = await enter(room, owner);
   const other = await saveProfile();
   const observer = await enter(room, other);
-  observer.send({ type: "sit" });
-  const messages = [
-    client.initial,
-    observer.initial,
-    await client.snapshot(),
-    await observer.snapshot(),
-  ];
+  observer.sit();
+  const [seated, guestView] = await Promise.all([client.snapshot(), observer.snapshot()]);
+  client.send({ type: "remove", memberId: seated.players[1].memberId });
+  const removedViews = await Promise.all([client.snapshot(), observer.snapshot()]);
+  const messages = [client.initial, observer.initial, seated, guestView, ...removedViews];
   const text = JSON.stringify(messages);
   const stored = await runInDurableObject(stub, (_instance, { storage }) =>
     JSON.stringify([...storage.kv.list()]),
@@ -265,7 +267,7 @@ it("観戦中にアカウントを作り、つなぎ直すと座れる", async (
   const observer = await enter(room, null);
   expect(observer.initial.you).toBe("spectator");
   const cookie = await saveProfile();
-  observer.send({ type: "sit" });
+  observer.sit();
   expect(await observer.message()).toEqual({
     type: "rejected",
     request: "sit",
@@ -276,7 +278,7 @@ it("観戦中にアカウントを作り、つなぎ直すと座れる", async (
 
   const guest = await enter(room, cookie);
   expect(guest.initial.you).toBe("spectator");
-  guest.send({ type: "sit" });
+  guest.sit();
   const [seated, seen] = await Promise.all([guest.snapshot(), hostClient.snapshot()]);
   expect(seated.you).toBe(1);
   expect(seen.players[1].profile).toEqual(profile);
@@ -300,7 +302,7 @@ it("準備完了の席はプロフィールの保存、再接続、再着席で�
   const first = await enter(room, owner);
   const cookie = await saveProfile();
   const guest = await enter(room, cookie);
-  guest.send({ type: "sit" });
+  guest.sit();
   await Promise.all([first.snapshot(), guest.snapshot()]);
   guest.ready();
   const [before] = await Promise.all([guest.snapshot(), first.snapshot()]);
@@ -309,7 +311,7 @@ it("準備完了の席はプロフィールの保存、再接続、再着席で�
   const updated = await saveProfile({ name: "次郎", icon: "dog" }, cookie);
   const duplicate = await enter(room, updated);
   expect(duplicate.initial.players).toEqual(before.players);
-  duplicate.send({ type: "sit" });
+  duplicate.sit();
   duplicate.send({ type: "remove", memberId: before.players[0].memberId });
   expect(await duplicate.message()).toEqual({
     type: "rejected",
@@ -327,9 +329,9 @@ it("満席でも同じアカウントの着席を無視する", async () => {
   const cookie = await saveProfile();
   const guest = await enter(room, cookie);
   const duplicate = await enter(room, cookie);
-  guest.send({ type: "sit" });
+  guest.sit();
   await Promise.all([first.snapshot(), guest.snapshot(), duplicate.snapshot()]);
-  duplicate.send({ type: "sit" });
+  duplicate.sit();
   duplicate.send({ type: "remove", memberId: first.initial.players[0].memberId });
   expect(await duplicate.message()).toEqual({
     type: "rejected",
@@ -343,7 +345,7 @@ it("外された人はつなぎ直しても観戦者のままで、着席する�
   const first = await enter(room, owner);
   const cookie = await saveProfile();
   const guest = await enter(room, cookie);
-  guest.send({ type: "sit" });
+  guest.sit();
   const [full] = await Promise.all([first.snapshot(), guest.snapshot()]);
   first.send({ type: "remove", memberId: full.players[1].memberId });
   await Promise.all([first.snapshot(), guest.snapshot()]);
@@ -351,7 +353,7 @@ it("外された人はつなぎ直しても観戦者のままで、着席する�
   const duplicate = await enter(room, await saveProfile(changed, cookie));
   expect(duplicate.initial).toMatchObject({ you: "spectator", players: [{ profile }] });
 
-  duplicate.send({ type: "sit" });
+  duplicate.sit();
   const [seen, seated] = await Promise.all([
     first.snapshot(),
     duplicate.snapshot(),

@@ -86,7 +86,7 @@ it("実際の WebSocket で作成、終局、退室、再接続まで通る", as
   const observer = await enter();
   expect(first.initial.you).toBe(0);
   expect(observer.initial.you).toBe("spectator");
-  second.send({ type: "sit" });
+  second.sit();
   const players = [first, second];
   const receivers = [...players, observer];
   let snapshots = await Promise.all(receivers.map((client) => client.snapshot()));

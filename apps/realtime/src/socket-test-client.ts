@@ -38,10 +38,17 @@ export function listen(socket: WebSocket) {
     send({ type: "ready", settingsVersion, memberId: players[you].memberId });
   }
 
+  /** 最後に読んだ全体を、参加を押したときの画面とみなす。 */
+  function sit() {
+    if (shown === undefined) throw new Error("Not entered");
+    send({ type: "sit", removals: shown.removals });
+  }
+
   return {
     socket,
     send,
     ready,
+    sit,
     message,
     async snapshot(): Promise<Snapshot> {
       const result = await message();
