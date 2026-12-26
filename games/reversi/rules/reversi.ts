@@ -1,5 +1,6 @@
+import { flippedBy, place } from "@tetraboard/flip-board";
 import type { Game, Seat, Side, Turn, WithdrawReason } from "@tetraboard/game-core";
-import { flippedBy, initialBoard, legalMoves, place, type Board, type Square } from "./board.ts";
+import { initialBoard, legalMoves, type Board, type Square } from "./board.ts";
 
 export type Settings = Readonly<Record<string, never>>;
 

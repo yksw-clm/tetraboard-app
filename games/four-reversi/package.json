@@ -1,0 +1,19 @@
+{
+  "name": "@tetraboard/four-reversi",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./rules": "./rules/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@tetraboard/flip-board": "workspace:*",
+    "@tetraboard/game-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@tetraboard/clock": "workspace:*",
+    "typescript": "catalog:"
+  }
+}
