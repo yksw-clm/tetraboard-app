@@ -59,7 +59,7 @@ function stoneCounts(board: Board): number[] {
   return counts;
 }
 
-function remainingSeats({ withdrawn }: Position): Seat[] {
+export function remainingSeats({ withdrawn }: Position): Seat[] {
   return seats.filter((seat) => !withdrawn.some((entry) => entry.seat === seat));
 }
 
