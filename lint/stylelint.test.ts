@@ -83,8 +83,8 @@ test("役割に合うトークンと部品固有の寸法を使うと通る", as
     codeFilename,
     code: `
       <p style="color: var(--color-text)" style:font-size="var(--text-m)">例</p>
-      <p style:--size={size} style:width="{width}px">例</p>
-      <svg fill="none" stroke="currentColor" stroke-width="2"></svg>
+      <p style={css} style:color={on ? "red" : "blue"} style:--size={size} style:width="{width}px">例</p>
+      <svg fill={getFill()} stroke="currentColor" stroke-width="2"></svg>
       <Icon fill="#123456" />
       <style>
         p {
@@ -110,4 +110,37 @@ test("役割に合うトークンと部品固有の寸法を使うと通る", as
 
   expect(result.errored).toBe(false);
   expect(result.results.flatMap(({ warnings }) => warnings)).toEqual([]);
+});
+
+test("静的な style 属性の色と文字サイズを重複なく検出する", async () => {
+  const result = await stylelint.lint({
+    codeFilename,
+    code: `
+      <p style={"color: #123456; font-size: 18px"}>例</p>
+      <p style="color: red; font-size: {'18'}px">例</p>
+      <p style=color:red>例</p>
+    `,
+  });
+
+  const diagnostics = result.results.flatMap(({ warnings }) => warnings);
+  const colors = diagnostics.filter(
+    ({ rule }) => rule === "value-type-custom-property-required-list",
+  );
+  expect(colors.filter(({ text }) => text.includes("<color>"))).toHaveLength(3);
+  expect(
+    diagnostics.filter(({ rule }) => rule === "declaration-property-value-allowed-list"),
+  ).toHaveLength(2);
+});
+
+test("静的なテンプレート文字列と文字列の連結も検査する", async () => {
+  const result = await stylelint.lint({
+    codeFilename,
+    code: '<p style:font-size={`18px`}>例</p><svg fill={"#" + "123456"}></svg>',
+  });
+
+  expect(result.results.flatMap(({ warnings }) => warnings.map(({ rule }) => rule))).toEqual([
+    "declaration-property-value-allowed-list",
+    "value-type-custom-property-required-list",
+    "value-type-custom-property-required-list",
+  ]);
 });
