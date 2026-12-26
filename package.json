@@ -1,0 +1,35 @@
+{
+  "name": "tetraboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter './apps/*' --parallel run dev",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint --deny-warnings",
+    "build": "pnpm -r run build",
+    "typecheck": "tsc && pnpm -r run typecheck",
+    "test": "vitest run",
+    "check": "pnpm run format:check && pnpm run lint && pnpm run build && pnpm run typecheck && pnpm run test"
+  },
+  "devDependencies": {
+    "@oxlint/plugins": "^1.99.0",
+    "@types/node": "^26.6.12",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "typescript": "catalog:",
+    "vitest": "^5.1.2"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.30.1",
+      "onFail": "download"
+    },
+    "runtime": {
+      "name": "node",
+      "version": "26.15.1",
+      "onFail": "download"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+packages:
+  - apps/*
+  - games/*
+  - packages/*
+
+catalog:
+  # TypeScript 7 は svelte-check の対応がまだ実験的なので、リポジトリ全体で 6 系を使う。
+  typescript: ^6.0.3
+
+# 既定のままだと、公開直後の版しか条件に合わないときに、除外リストへ自動で足して入れる。その場合は失敗させる。
+minimumReleaseAgeStrict: true
+
+# どちらのスクリプトも起動の高速化と取得し損ねたときの補助だけで、実行ファイルは optionalDependencies で入る。
+allowBuilds:
+  esbuild: false
+  workerd: false
