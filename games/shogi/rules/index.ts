@@ -1,0 +1,26 @@
+export {
+  emptyHand,
+  handKinds,
+  parseMove,
+  sameMove,
+  type Board,
+  type Hand,
+  type HandKind,
+  type Move,
+  type Piece,
+  type PieceKind,
+  type Position,
+  type Square,
+} from "./board.ts";
+export {
+  legalMoves,
+  play,
+  shogi,
+  type Action,
+  type EndReason,
+  type Event,
+  type Settings,
+  type ShogiTypes,
+  type State,
+  type View,
+} from "./shogi.ts";
