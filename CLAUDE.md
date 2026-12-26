@@ -8,7 +8,7 @@
 - 依存は apps → games → packages の一方向。apps 同士、games 同士も import せず、共通部分は packages に置く。
 - packages に特定のゲームの知識を入れない。ゲーム名での分岐も入れない（lint では検出できない）。
 - フォルダ、パッケージ、層は、中身ができて必要になったときに作る。1か所からしか使わないものは packages に出さない。
-- パッケージ名は `@tetraboard/` で始め、`typecheck` スクリプトを置く。どちらかが欠けると `bun run check` の型検査から黙って外れる。
+- 複数のパッケージで使う依存の版は `pnpm-workspace.yaml` の catalog に置き、各 `package.json` からは `catalog:` で参照する。
 
 ## 情報の置き場所
 
@@ -34,4 +34,4 @@
 ## テストと検査
 
 - テストは対象のファイルの隣に `<対象>.test.ts` として置く。
-- 変更を出す前に `bun run check` を通す。検査を増やすときは CI に直接書かず、このコマンドに足す。
+- 変更を出す前に `pnpm check` を通す。検査を増やすときは CI に直接書かず、このコマンドに足す。
