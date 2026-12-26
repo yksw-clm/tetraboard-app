@@ -2,8 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Context } from "@tetraboard/game-core";
 import { appendEvents, createEventsTable, Match, matchContext, type MatchChange } from "./match.ts";
 import { parseMessage, type Message } from "./message.ts";
-import { parseProfile } from "./profile.ts";
-import type { ServerMessage, Snapshot } from "./protocol.ts";
+import { parseProfile, type ServerMessage, type Snapshot } from "@tetraboard/protocol";
 import { shuffle } from "./random.ts";
 import {
   attend,

@@ -7,7 +7,7 @@ import {
 import type { ClockedView } from "@tetraboard/clock";
 import { legalMoves, reversi, type ReversiTypes } from "@tetraboard/reversi/rules";
 import { afterEach, expect, it, vi } from "vitest";
-import type { ClientMessage, Snapshot } from "./protocol.ts";
+import type { ClientMessage, Snapshot } from "@tetraboard/protocol";
 import type { RoomInfo } from "./room-info.ts";
 import type { Room } from "./room.ts";
 import { connect, create, enter, key, profile, settings } from "./room-test-client.ts";
@@ -183,12 +183,17 @@ it("対局の状態と席に応じて操作を断り、不正な着手の形を�
   await rejected(second, move, "not_your_turn");
   await rejected(first, { ...move, action: {} }, "invalid_action");
   await rejected(observer, { type: "sit", profile: { name: "", icon: "" } }, "started");
+  expect(observer.initial.match?.outcome).toBeNull();
   first.send({ type: "resign" });
   for (const snapshot of await Promise.all([
     first.snapshot(),
     second.snapshot(),
     observer.snapshot(),
   ])) {
+    expect(snapshot.match?.outcome).toEqual([
+      { seats: [1], rank: 1 },
+      { seats: [0], rank: 2 },
+    ]);
     expect(view(snapshot).game.withdrawn).toEqual({ seat: 0, reason: "resigned" });
     expect(snapshot.players[0]).toMatchObject({ left: false, connected: true });
   }
@@ -259,6 +264,7 @@ it("非公開の操作で休止復帰や再接続後の表示時刻が変わら�
   const withoutChoice = await observe(false);
   const withChoice = await observe(true);
   expect(withChoice.snapshots).toEqual(withoutChoice.snapshots);
+  for (const snapshot of withChoice.snapshots) expect(snapshot.match?.outcome).toBeNull();
   expect(withChoice.snapshots.map(({ now: shown }) => shown)).toEqual(
     Array(4).fill(startTime + 5_000),
   );

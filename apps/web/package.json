@@ -11,6 +11,9 @@
     "preview": "vite preview",
     "typecheck": "svelte-kit sync && svelte-check --fail-on-warnings"
   },
+  "dependencies": {
+    "@tetraboard/protocol": "workspace:*"
+  },
   "devDependencies": {
     "@sveltejs/adapter-cloudflare": "^10.1.0",
     "@sveltejs/kit": "^3.7.0",

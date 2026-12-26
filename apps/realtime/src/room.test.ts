@@ -94,8 +94,8 @@ it("参加順に座り、満席は観戦でき、名前だけ変えられる", a
   third.send({ type: "sit", profile });
   expect(await third.message()).toEqual({ type: "rejected", request: "sit", reason: "full" });
 
-  const renamed = { name: "  e\u0301　 𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷  ", icon: other.icon };
-  const normalized = { name: "é 𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷", icon: other.icon };
+  const renamed = { name: "  e\u0301　 𠮷𠮷𠮷𠮷𠮷𠮷𠮷👩🏽‍💻  ", icon: other.icon };
+  const normalized = { name: "é 𠮷𠮷𠮷𠮷𠮷𠮷𠮷👩🏽‍💻", icon: other.icon };
   second.send({ type: "sit", profile: renamed });
   expect(await second.snapshot()).toMatchObject({
     you: 1,
@@ -103,25 +103,12 @@ it("参加順に座り、満席は観戦でき、名前だけ変えられる", a
   });
   expect((await third.snapshot()).players[1].profile).toEqual(normalized);
 
-  for (const name of [
-    "𠮷".repeat(11),
-    "",
-    "  ",
-    "a\nb",
-    "a\u202Eb",
-    "a\u2028b",
-    "a\u200Db",
-    "\u0301",
-  ]) {
-    second.send({ type: "sit", profile: { ...other, name } });
-    expect(await second.message()).toEqual({
-      type: "rejected",
-      request: "sit",
-      reason: "invalid_profile",
-    });
-  }
-  second.send({ type: "sit", profile: { ...other, icon: "🐈" } });
-  expect(await second.message()).toMatchObject({ type: "rejected", reason: "invalid_profile" });
+  second.send({ type: "sit", profile: { ...other, name: "a\u200Db" } });
+  expect(await second.message()).toEqual({
+    type: "rejected",
+    request: "sit",
+    reason: "invalid_profile",
+  });
 });
 
 it("退室した人の全タブを閉じ、空いた席に座れる", async () => {

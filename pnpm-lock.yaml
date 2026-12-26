@@ -227,6 +227,9 @@ importers:
       '@tetraboard/game-core':
         specifier: workspace:*
         version: link:../../packages/game-core
+      '@tetraboard/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
       '@tetraboard/reversi':
         specifier: workspace:*
         version: link:../../games/reversi
@@ -251,6 +254,10 @@ importers:
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2))
 
   apps/web:
+    dependencies:
+      '@tetraboard/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
     devDependencies:
       '@sveltejs/adapter-cloudflare':
         specifier: ^10.1.0
@@ -327,6 +334,16 @@ importers:
         version: 6.0.3
 
   packages/game-core:
+    devDependencies:
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+
+  packages/protocol:
+    dependencies:
+      '@tetraboard/game-core':
+        specifier: workspace:*
+        version: link:../game-core
     devDependencies:
       typescript:
         specifier: 'catalog:'

@@ -1,5 +1,5 @@
 import { expect } from "vitest";
-import type { ClientMessage, ServerMessage, Snapshot } from "./protocol.ts";
+import type { ClientMessage, ServerMessage, Snapshot } from "@tetraboard/protocol";
 
 type Packet = MessageEvent | CloseEvent;
 

@@ -1,11 +1,5 @@
-import type { Viewer } from "@tetraboard/game-core";
-
-export interface Profile {
-  readonly name: string;
-  readonly icon: string;
-}
-
-export const NAME_MAX = 10;
+import type { Side, Viewer } from "@tetraboard/game-core";
+import type { Profile } from "./profile.ts";
 
 export interface CreateRoom {
   readonly game: string;
@@ -45,7 +39,11 @@ export interface Snapshot {
   readonly seatCount: number;
   readonly players: readonly PlayerView[];
   readonly you: Viewer;
-  readonly match: { readonly view: unknown; readonly turn: number | null } | null;
+  readonly match: {
+    readonly view: unknown;
+    readonly turn: number | null;
+    readonly outcome: readonly Side[] | null;
+  } | null;
 }
 
 export interface PlayerView {

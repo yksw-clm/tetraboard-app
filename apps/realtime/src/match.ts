@@ -9,6 +9,7 @@ import {
   type Step,
   type Viewer,
 } from "@tetraboard/game-core";
+import type { Snapshot } from "@tetraboard/protocol";
 import { games, type RoomGame } from "./games.ts";
 import { random } from "./random.ts";
 
@@ -118,9 +119,10 @@ export class Match {
     return Math.max(wallNow, this.game.snapshotTimeFloor?.(view) ?? wallNow);
   }
 
-  snapshot(viewer: Viewer) {
+  snapshot(viewer: Viewer): NonNullable<Snapshot["match"]> {
     return {
       view: this.game.view(this.state, viewer),
+      outcome: this.game.outcome(this.state),
       turn: this.game.turns(this.state).find(({ seat }) => viewer === seat)?.number ?? null,
     };
   }

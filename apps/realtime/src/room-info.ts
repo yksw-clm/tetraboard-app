@@ -1,4 +1,4 @@
-import type { Profile } from "./protocol.ts";
+import type { Profile } from "@tetraboard/protocol";
 
 export interface Player {
   readonly id: string;
