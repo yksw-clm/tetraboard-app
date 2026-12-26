@@ -1,0 +1,29 @@
+@import "@tetraboard/design/tokens.css";
+
+:root {
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  /* stylelint-disable-next-line value-type-custom-property-required-list -- ブラウザ既定の余白を消すため、余白の尺度に依存しない。 */
+  margin: 0;
+  font-family: var(--font-body);
+  color: var(--color-text);
+  background: var(--color-page);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:where(:focus-visible) {
+  outline: var(--line-strong) solid var(--color-focus);
+  outline-offset: var(--line-strong);
+}

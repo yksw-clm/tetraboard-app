@@ -12,6 +12,7 @@
     "typecheck": "svelte-kit sync && svelte-check --fail-on-warnings"
   },
   "dependencies": {
+    "@tetraboard/design": "workspace:*",
     "@tetraboard/protocol": "workspace:*"
   },
   "devDependencies": {
