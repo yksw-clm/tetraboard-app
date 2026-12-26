@@ -150,14 +150,15 @@ it("観戦者にも切断と復帰を配信し、変化のない Alarm では配
 });
 
 it("期限後に待っていた最後の席が閉じると、先に切れた席が負ける", async () => {
-  const { a, b, room, stub } = await started();
+  const { a, b, room } = await started();
   await close(a, b);
   const observer = await enter(room);
   at(60_001);
   b.socket.close(1000);
   await b.closed(1000);
-  reason(await observer.snapshot(), 0, "disconnected");
-  expect((await stored(stub)).room?.players[1].awaySince).toBe(start + 60_001);
+  const ended = await observer.snapshot();
+  reason(ended, 0, "disconnected");
+  expect(ended.players[1].leavesAt).toBe(start + 360_001);
 });
 
 it("期限後でも Alarm より先に本人が戻ると続く", async () => {
@@ -261,11 +262,11 @@ it.each([true, false])(
     at(330_000);
     if (alarmFirst) await alarm(resumed);
     const after = await stored(resumed);
-    expect(after.room?.players.map(({ awaySince }) => awaySince)).toEqual([
-      start,
-      alarmFirst ? start + 330_000 : null,
-    ]);
     expect(after.alarm).toBe(start + (alarmFirst ? 630_000 : 60_000));
+    const observer = alarmFirst ? await enter(room) : null;
+    expect(observer?.initial.players.map(({ leavesAt }) => leavesAt)).toEqual(
+      alarmFirst ? [start + 630_000, start + 630_000] : undefined,
+    );
     const returned = await enter(room, guest);
     expect(returned.initial.players[0]).toMatchObject({ left: false, leavesAt: start + 390_000 });
     expect((await stored(resumed)).events).toHaveLength(1);
@@ -384,7 +385,7 @@ it("3席で番を持たない席が脱落しても、残った番と対局の期
   expect((await stored(stub)).alarm).toBe(start + 120_000);
 });
 
-it("3席で番の席が先に脱落したら、次の時計は元の期限の直前から始まる", async () => {
+it("3席で番の席が先に脱落したら、次の時計は脱落を処理した時刻から始まる", async () => {
   const { a, b, c, stub } = await three(70_000);
   await close(a, b);
   await c.snapshot();
@@ -394,9 +395,73 @@ it("3席で番の席が先に脱落したら、次の時計は元の期限の直
   expect(snapshot.match?.turn).toBe(1);
   expect(snapshot.players[0].left).toBe(true);
   expect(snapshot.match?.view).toMatchObject({
-    clock: { running: { seat: 1, deadline: start + 139_999 } },
+    clock: { running: { seat: 1, deadline: start + 145_000 } },
   });
-  expect((await stored(stub)).events.at(-1)?.at).toBe(start + 69_999);
+  expect((await stored(stub)).events.at(-1)?.at).toBe(start + 75_000);
+});
+
+it("遅い Alarm で番の席だけが脱落し、次の番には持ち時間が全部残る", async () => {
+  const { a, b, c, stub } = await three(70_000);
+  await close(a, b);
+  await c.snapshot();
+  await signal(stub);
+
+  at(150_000);
+  await alarm(stub);
+
+  const snapshot = await b.snapshot();
+  expect(snapshot.players.map(({ left }) => left)).toEqual([true, false, false]);
+  expect(snapshot.match?.turn).toBe(1);
+  expect(snapshot.match?.view).toMatchObject({
+    clock: { running: { seat: 1, deadline: start + 220_000 } },
+    game: { outcome: null },
+  });
+});
+
+it("遅い Alarm で番でない席の脱落を、番の席の時間切れより先に記録する", async () => {
+  const { a, b, c, stub } = await three(70_000);
+  await close(c, a);
+  await b.snapshot();
+  await signal(stub);
+
+  at(150_000);
+  await alarm(stub);
+
+  const snapshot = await b.snapshot();
+  expect(snapshot.players.map(({ left }) => left)).toEqual([false, false, true]);
+  expect(snapshot.match?.turn).toBeNull();
+  expect(snapshot.match?.view).toMatchObject({ clock: { running: null } });
+  const { events } = await stored(stub);
+  expect(events.slice(1).map(({ event }) => JSON.parse(event).event)).toEqual([
+    { type: "withdraw", seat: 2, reason: "disconnected" },
+    { type: "withdraw", seat: 0, reason: "timeout" },
+  ]);
+});
+
+it("開始前に別の席が着席しても、作った人の退室期限は延びない", async () => {
+  const { room } = await create();
+  at(200_000);
+  const guest = await enter(room);
+
+  guest.send({ type: "sit", profile });
+
+  const snapshot = await guest.snapshot();
+  expect(snapshot.players[0]).toMatchObject({ connected: false, leavesAt: start + 300_000 });
+});
+
+it("本物の ping への自動応答で接続が維持される", async () => {
+  const { room, owner, stub } = await create();
+  at(-60_000);
+  const client = await enter(room, owner);
+  client.socket.send("ping");
+  const pong = await client.next();
+  expect(pong).toMatchObject({ type: "message", data: "pong" });
+
+  at(60_000);
+  await alarm(stub);
+
+  const observer = await enter(room);
+  expect(observer.initial.players[0]).toMatchObject({ connected: true, leavesAt: null });
 });
 
 it("開始前は5分で席を空け、最後の席なら未入室の接続も閉じて保存を消す", async () => {

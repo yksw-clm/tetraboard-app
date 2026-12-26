@@ -242,8 +242,7 @@ export class Room extends DurableObject {
       if (match !== undefined && deadline <= context.now && deadline <= (leave?.at ?? Infinity)) {
         this.#save(room, match.expire(context));
       } else if (leave !== null && leave.at <= wallNow) {
-        const now = Math.min(context.now, deadline - 1);
-        this.#leave(room, leave.seat, "disconnected", { ...context, now }, wallNow);
+        this.#leave(room, leave.seat, "disconnected", context, wallNow, leave.at);
       } else {
         return;
       }
@@ -317,6 +316,7 @@ export class Room extends DurableObject {
     reason: "left" | "disconnected",
     context: Context,
     wallNow: number,
+    dueAt?: number,
   ): void {
     const { id } = room.players[seat];
     if (room.started) {
@@ -325,7 +325,7 @@ export class Room extends DurableObject {
       );
       const change = room.players[seat].left
         ? undefined
-        : this.#match?.withdraw(seat, reason, context);
+        : this.#match?.withdraw(seat, reason, context, dueAt);
       this.#save(withPlayers(room, players, wallNow), change);
     } else {
       const players = room.players.filter((_, index) => index !== seat);

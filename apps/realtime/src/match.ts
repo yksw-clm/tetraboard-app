@@ -105,8 +105,9 @@ export class Match {
     seat: number,
     reason: "left" | "resigned" | "disconnected",
     context: Context,
+    dueAt?: number,
   ): MatchChange {
-    return this.#advance(withdraw(this.game, this.state, seat, reason, context), context);
+    return this.#advance(withdraw(this.game, this.state, seat, reason, context, dueAt), context);
   }
 
   expire(context: Context): MatchChange {
