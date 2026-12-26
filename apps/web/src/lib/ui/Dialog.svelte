@@ -11,15 +11,14 @@
 
   let { open = $bindable(), label, placement, children, actions }: Props = $props();
   let dialog: HTMLDialogElement;
+  let body: HTMLDivElement;
+  let footer = $state<HTMLDivElement>();
   let closing = $state(false);
 
   $effect(() => {
     if (open) {
       closing = false;
-      if (!dialog.open) {
-        dialog.showModal();
-        dialog.focus();
-      }
+      if (!dialog.open) show();
     } else if (dialog.open) {
       let current = true;
       void finishClose(() => current);
@@ -28,6 +27,19 @@
       };
     }
   });
+
+  function show() {
+    // Chrome では dialog の autofocus だけでは子要素への初期フォーカスを防げない。
+    // 開く間だけ子要素を候補から外し、最初の Tab で操作できるようすぐに戻す。
+    body.inert = true;
+    if (footer) footer.inert = true;
+    try {
+      dialog.showModal();
+    } finally {
+      body.inert = false;
+      if (footer) footer.inert = false;
+    }
+  }
 
   async function finishClose(isCurrent: () => boolean) {
     closing = true;
@@ -51,15 +63,14 @@
 <dialog
   bind:this={dialog}
   aria-label={label}
-  tabindex="-1"
   class={{ sheet: placement === "sheet", closing }}
   oncancel={cancel}
 >
-  <div class="body">
+  <div class="body" bind:this={body}>
     {@render children()}
   </div>
   {#if actions}
-    <div class="actions">{@render actions()}</div>
+    <div class="actions" bind:this={footer}>{@render actions()}</div>
   {/if}
 </dialog>
 

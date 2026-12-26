@@ -46,12 +46,20 @@ test("キーボードでルーム設定を編集し、Esc を続けて押して�
     await page.goto(url);
     const opener = page.getByRole("button", { name: "ルームを作る窓を開く" });
     await expect.poll(() => opener.isEnabled()).toBe(true);
+    const inputFocus = await page.evaluateHandle(() => {
+      const events = { count: 0 };
+      document.addEventListener("focusin", ({ target }) => {
+        if (target instanceof HTMLInputElement && target.closest("dialog")) events.count++;
+      });
+      return events;
+    });
     await opener.focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "ルームを作る" });
     await dialog.waitFor();
     const name = dialog.getByRole("textbox", { name: "ルーム名" });
     expect(await dialog.evaluate((element) => element.matches(":focus"))).toBe(true);
+    expect(await inputFocus.evaluate((events) => events.count)).toBe(0);
     await page.keyboard.press("Tab");
     expect(await name.evaluate((element) => element.matches(":focus"))).toBe(true);
     await page.keyboard.press("ControlOrMeta+a");
@@ -63,16 +71,14 @@ test("キーボードでルーム設定を編集し、Esc を続けて押して�
     await page.keyboard.press("ArrowRight");
     const doubles = dialog.getByRole("radio", { name: "ダブルス" });
     expect(await doubles.isChecked()).toBe(true);
-    expect(
-      await doubles.evaluate((input) => {
-        const label = input.closest("label");
-        return (
-          input === document.activeElement &&
-          label &&
-          getComputedStyle(label).outlineStyle === "solid"
-        );
-      }),
-    ).toBe(true);
+    expect(await doubles.evaluate((element) => element.matches(":focus"))).toBe(true);
+
+    // 同じ選択状態の描画を比べて、キーボードフォーカスが見えることを確かめる。
+    const mode = dialog.getByRole("group", { name: "モード" });
+    const focused = await mode.screenshot({ animations: "disabled" });
+    await doubles.blur();
+    const blurred = await mode.screenshot({ animations: "disabled" });
+    expect(focused.equals(blurred)).toBe(false);
 
     const reading = await dialog.ariaSnapshot();
     expect(reading).toContain('textbox "ルーム名"');
@@ -110,10 +116,16 @@ test("幅320pxのシートでは内容が長くても操作ボタンが見える
   page.setDefaultTimeout(4_000);
   try {
     await page.goto(url);
-    await page.getByRole("button", { name: "ルームを作る窓を開く" }).click();
+    const opener = page.getByRole("button", { name: "ルームを作る窓を開く" });
+    await opener.click();
     const dialog = page.getByRole("dialog", { name: "ルームを作る" });
     await dialog.waitFor();
-    expect(await dialog.evaluate((element) => element.matches(":focus"))).toBe(true);
+    expect(await dialog.evaluate((element) => element.matches(":focus:not(:focus-visible)"))).toBe(
+      true,
+    );
+    await page.keyboard.press("Tab");
+    const name = dialog.getByRole("textbox", { name: "ルーム名" });
+    expect(await name.evaluate((element) => element.matches(":focus"))).toBe(true);
     const bounds = await dialog.boundingBox();
     const action = await dialog.getByRole("button", { name: "閉じる" }).boundingBox();
     expect(bounds?.x).toBeGreaterThanOrEqual(0);
@@ -126,6 +138,7 @@ test("幅320pxのシートでは内容が長くても操作ボタンが見える
     expect(await dialog.getByRole("button", { name: "閉じる" }).boundingBox()).toEqual(action);
     await dialog.getByRole("button", { name: "閉じる" }).click();
     await dialog.waitFor({ state: "hidden" });
+    expect(await opener.evaluate((element) => element.matches(":focus"))).toBe(true);
   } finally {
     await page.close();
   }
@@ -139,15 +152,15 @@ test("動きを減らす設定では窓がアニメーションを待たずに�
     const opener = page.getByRole("button", { name: "投了の確認", exact: true });
     await opener.click();
     const dialog = page.getByRole("dialog", { name: "投了しますか？" });
-    expect(await dialog.evaluate((element) => getComputedStyle(element).animationDuration)).toBe(
-      "0s",
-    );
-    const openAfterCancel = await dialog.evaluate(async (element: HTMLDialogElement) => {
-      element.requestClose();
-      await Promise.resolve();
-      return element.open;
-    });
-    expect(openAfterCancel).toBe(false);
+    expect(
+      await dialog.evaluate((element) =>
+        element
+          .getAnimations()
+          .every((animation) => animation.effect?.getComputedTiming().endTime === 0),
+      ),
+    ).toBe(true);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
     expect(await opener.evaluate((element) => element === document.activeElement)).toBe(true);
   } finally {
     await page.close();
