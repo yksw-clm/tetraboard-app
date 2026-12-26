@@ -1,9 +1,11 @@
+import { withClock, type Clocked } from "@tetraboard/clock";
 import {
   act,
   expire,
   replay,
   startMatch,
   withdraw,
+  type Game,
   type MatchRecord,
   type Step,
 } from "@tetraboard/game-core";
@@ -317,4 +319,66 @@ test("未知の出来事を適用すると例外になる", () => {
   expect(() => reversi.apply(freeze(start().state), freeze(event))).toThrow(
     "未知のリバーシの出来事",
   );
+});
+
+const clocked = withClock(reversi);
+const registry = { reversi: clocked } satisfies Record<string, Game>;
+const timedSettings = {
+  clock: { type: "increment", mainMs: 60_000, incrementMs: 0 },
+  game: settings,
+} as const;
+
+test("持ち時間つきで同じ席の番を2回飛ばし、各手を再生できる", () => {
+  const { moves, skipped, outcome } = games[1];
+  let { state, events: beginning } = startMatch(registry.reversi, timedSettings, 2, context);
+  const events = [...beginning];
+  const passes = [];
+  for (const [index, coordinate] of moves.split(" ").entries()) {
+    const [{ seat, number }] = clocked.turns(state);
+    const step = act(
+      clocked,
+      freeze(state),
+      { seat, turn: number, action: { square: squareOf(coordinate) } },
+      { ...context, now: (index + 1) * 1000 },
+    );
+    if (!step.ok) throw new Error(step.reason);
+    const passed = step.state.game.passed;
+    if (passed !== null) {
+      passes.push({
+        move: index + 1,
+        passed,
+        turns: clocked.turns(step.state),
+        spent: state.clock.remainingMs[passed] - step.state.clock.remainingMs[passed],
+      });
+    }
+    events.push(...step.events);
+    const record: MatchRecord<Clocked<ReversiTypes>> = JSON.parse(
+      JSON.stringify({ settings: timedSettings, seatCount: 2, events }),
+    );
+    expect(replay(clocked, freeze(record))).toEqual(step.state);
+    state = step.state;
+  }
+  expect(passes).toEqual(
+    skipped.map(([move, passed]) => ({
+      move,
+      passed,
+      turns: [{ seat: 1 - passed, number: move + 1 }],
+      spent: 0,
+    })),
+  );
+  expect(clocked.outcome(state)).toEqual(outcome);
+  expect(clocked.deadline(state)).toBeNull();
+});
+
+test("時間切れで相手が勝ち、view に離脱の理由が残る", () => {
+  const { state } = startMatch(clocked, timedSettings, 2, context);
+  const step = expire(clocked, freeze(state), { ...context, now: timedSettings.clock.mainMs });
+  expect(clocked.outcome(step.state)).toEqual([
+    { seats: [1], rank: 1 },
+    { seats: [0], rank: 2 },
+  ]);
+  expect(clocked.view(step.state, "spectator").game.withdrawn).toEqual({
+    seat: 0,
+    reason: "timeout",
+  });
 });

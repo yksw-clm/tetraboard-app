@@ -12,6 +12,7 @@
     "@tetraboard/game-core": "workspace:*"
   },
   "devDependencies": {
+    "@tetraboard/clock": "workspace:*",
     "typescript": "catalog:"
   }
 }

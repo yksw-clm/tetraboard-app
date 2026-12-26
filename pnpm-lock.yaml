@@ -243,6 +243,19 @@ importers:
         specifier: workspace:*
         version: link:../../packages/game-core
     devDependencies:
+      '@tetraboard/clock':
+        specifier: workspace:*
+        version: link:../../packages/clock
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+
+  packages/clock:
+    dependencies:
+      '@tetraboard/game-core':
+        specifier: workspace:*
+        version: link:../game-core
+    devDependencies:
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
