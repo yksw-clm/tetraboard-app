@@ -166,3 +166,34 @@ test("動きを減らす設定では窓がアニメーションを待たずに�
     await page.close();
   }
 });
+
+test.each([
+  { action: "Escape", clicks: 0 },
+  { action: "Enter", clicks: 1 },
+])("$action で閉じ始めた窓のボタンを Enter で押せない", async ({ action, clicks }) => {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4_000);
+  try {
+    await page.goto(url);
+    const opener = page.getByRole("button", { name: "投了の確認", exact: true });
+    await opener.click();
+    const dialog = page.getByRole("dialog", { name: "投了しますか？" });
+    const resign = dialog.getByRole("button", { name: "投了する" });
+    const activations = await resign.evaluateHandle((element) => {
+      const events = { count: 0 };
+      element.addEventListener("click", () => events.count++);
+      return events;
+    });
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    expect(await resign.evaluate((element) => element.matches(":focus"))).toBe(true);
+
+    await page.keyboard.press(action);
+    await page.keyboard.press("Enter");
+    await dialog.waitFor({ state: "hidden" });
+    expect(await activations.evaluate((events) => events.count)).toBe(clicks);
+    expect(await opener.evaluate((element) => element.matches(":focus"))).toBe(true);
+  } finally {
+    await page.close();
+  }
+});

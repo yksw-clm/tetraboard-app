@@ -17,8 +17,8 @@
 
   $effect(() => {
     if (open) {
+      if (!dialog.open || closing) show();
       closing = false;
-      if (!dialog.open) show();
     } else if (dialog.open) {
       let current = true;
       void finishClose(() => current);
@@ -31,23 +31,43 @@
   function show() {
     // Chrome では dialog の autofocus だけでは子要素への初期フォーカスを防げない。
     // 開く間だけ子要素を候補から外し、最初の Tab で操作できるようすぐに戻す。
-    body.inert = true;
-    if (footer) footer.inert = true;
+    setContentInert(true);
     try {
-      dialog.showModal();
+      if (dialog.open) dialog.focus({ preventScroll: true });
+      else dialog.showModal();
     } finally {
-      body.inert = false;
-      if (footer) footer.inert = false;
+      setContentInert(!open);
     }
+  }
+
+  function setContentInert(inert: boolean) {
+    body.inert = inert;
+    if (footer) footer.inert = inert;
   }
 
   async function finishClose(isCurrent: () => boolean) {
     closing = true;
+    setContentInert(true);
+    // Chrome は inert にした子要素にフォーカスを残すことがある。
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused !== dialog && dialog.contains(focused)) {
+      focused.blur();
+    }
     // close() は要素と ::backdrop を隠すため、退場の動きが終わるまで待つ。
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
       await tick();
       if (!isCurrent() || open) return;
-      await Promise.allSettled(dialog.getAnimations().map((animation) => animation.finished));
+      const animations = dialog.getAnimations();
+      if (animations.length) {
+        // 一時停止などで finished が解決しなくても、モーダルを閉じて操作を戻す。
+        const deadline = AbortSignal.timeout(1000);
+        await Promise.race([
+          Promise.allSettled(animations.map((animation) => animation.finished)),
+          new Promise<void>((resolve) =>
+            deadline.addEventListener("abort", () => resolve(), { once: true }),
+          ),
+        ]);
+      }
     }
     if (!isCurrent() || open) return;
     dialog.close();
@@ -66,11 +86,11 @@
   class={{ sheet: placement === "sheet", closing }}
   oncancel={cancel}
 >
-  <div class="body" bind:this={body}>
+  <div class="body" bind:this={body} inert={!open}>
     {@render children()}
   </div>
   {#if actions}
-    <div class="actions" bind:this={footer}>{@render actions()}</div>
+    <div class="actions" bind:this={footer} inert={!open}>{@render actions()}</div>
   {/if}
 </dialog>
 
