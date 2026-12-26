@@ -1,13 +1,21 @@
-import { randomBytes } from "node:crypto";
-import { exports } from "cloudflare:workers";
-import { afterEach, expect } from "vitest";
-import type { ClientMessage, CreateRoom, Snapshot } from "@tetraboard/protocol";
+import { applyD1Migrations, type D1Migration } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
+import { afterEach, beforeAll, expect, inject } from "vitest";
+import type { ClientMessage, CreateRoom, Profile, Snapshot } from "@tetraboard/protocol";
 import { listen } from "./socket-test-client.ts";
 
-const host = "https://example.test";
+export const host = "https://example.test";
 export const profile = { name: "花子", icon: "cat-1" };
 export const settings = { game: {}, clock: { type: "increment", mainMs: 60_000, incrementMs: 0 } };
-export const key = () => randomBytes(32).toString("base64url");
+declare module "vitest" {
+  interface ProvidedContext {
+    migrations: D1Migration[];
+  }
+}
+
+beforeAll(async () => {
+  await applyD1Migrations(env.DB, inject("migrations"));
+});
 const sockets = new Set<WebSocket>();
 
 afterEach(() => {
@@ -17,33 +25,44 @@ afterEach(() => {
   sockets.clear();
 });
 
-export function post(input: Partial<CreateRoom> = {}) {
-  return exports.default.fetch(host + "/rooms", {
+export async function saveProfile(input: Profile = profile, cookie?: string) {
+  const headers = new Headers({ Origin: host });
+  if (cookie !== undefined) headers.set("Cookie", cookie);
+  const response = await exports.default.fetch(host + "/api/account", {
+    method: "PUT",
+    headers,
+    body: JSON.stringify(input),
+  });
+  expect(response.status).toBe(cookie === undefined ? 201 : 200);
+  return response.headers.get("Set-Cookie")!.split(";")[0];
+}
+
+export async function post(input: Partial<CreateRoom> = {}, cookie?: string | null) {
+  const headers = new Headers({ Origin: host });
+  const session = cookie === undefined ? await saveProfile() : cookie;
+  if (session !== null) headers.set("Cookie", session);
+  return exports.default.fetch(host + "/api/rooms", {
     method: "POST",
-    body: JSON.stringify({
-      game: "reversi",
-      settings,
-      seatCount: 2,
-      key: key(),
-      profile,
-      ...input,
-    }),
+    headers,
+    body: JSON.stringify({ game: "reversi", settings, seatCount: 2, ...input }),
   });
 }
 
 export async function create(input: Partial<CreateRoom> = {}) {
-  const owner = key();
-  const response = await post({ key: owner, ...input });
+  const owner = await saveProfile();
+  const response = await post(input, owner);
   expect(response.status).toBe(201);
   const { room } = await response.json<{ room: string }>();
   expect(room).toMatch(/^[A-Za-z0-9_-]{16}$/);
   return { room, owner, stub: exports.Room.getByName(room) };
 }
 
-export async function connect(room: string) {
-  const response = await exports.default.fetch(host + "/rooms/" + room, {
-    headers: { Upgrade: "websocket" },
-  });
+export async function connect(room: string, cookie: string | null = null, extra?: HeadersInit) {
+  const headers = new Headers(extra);
+  headers.set("Origin", host);
+  headers.set("Upgrade", "websocket");
+  if (cookie !== null) headers.set("Cookie", cookie);
+  const response = await exports.default.fetch(host + "/api/rooms/" + room, { headers });
   expect(response.status).toBe(101);
   const socket = response.webSocket!;
   const client = listen(socket);
@@ -52,9 +71,9 @@ export async function connect(room: string) {
   return client;
 }
 
-export async function enter(room: string, id = key()) {
-  const client = await connect(room);
-  client.send({ type: "enter", key: id });
+export async function enter(room: string, cookie?: string | null) {
+  const client = await connect(room, cookie === undefined ? await saveProfile() : cookie);
+  client.send({ type: "enter" });
   return { ...client, initial: await client.snapshot() };
 }
 

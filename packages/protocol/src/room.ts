@@ -5,8 +5,6 @@ export interface CreateRoom {
   readonly game: string;
   readonly settings: unknown;
   readonly seatCount: number;
-  readonly key: string;
-  readonly profile: Profile;
 }
 
 /**
@@ -16,8 +14,14 @@ export interface CreateRoom {
  * pong が返らない場合や、合図の途絶を示す 4408 で閉じた場合はつなぎ直す。
  */
 export type ClientMessage =
-  | { readonly type: "enter"; readonly key: string }
-  | { readonly type: "sit"; readonly profile: Profile }
+  | { readonly type: "enter" }
+  /**
+   * 参加を押すたびに、プロフィールを保存してつなぎ直してから1回だけ送る。
+   * 名前とアイコンはつないだ時点のものになる。
+   * removals は、つなぎ直す前の、押したときの画面にあった値を送る。
+   * 押したあとに席を外されていれば "seat_changed" で断る。着席済みなら何も起きない。
+   */
+  | { readonly type: "sit"; readonly removals: number }
   /** 画面に出ていた設定の版と自分の着席番号を送り、別の設定や、座り直した席への同意にしない。 */
   | {
       readonly type: "ready";
@@ -47,6 +51,8 @@ export interface Snapshot {
   readonly settings: unknown;
   readonly seatCount: number;
   readonly settingsVersion: number;
+  /** ホストが席から人を外した回数。sit に添える。 */
+  readonly removals: number;
   /** 秒読みの終了時刻。過ぎてもサーバーから対局が届くまで待つ。 */
   readonly startsAt: number | null;
   readonly players: readonly PlayerView[];

@@ -7,11 +7,10 @@ import {
 import { exports } from "cloudflare:workers";
 import type { Game } from "@tetraboard/game-core";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
-import { keyId } from "./key.ts";
 import type { Snapshot } from "@tetraboard/protocol";
 import type { RoomInfo } from "./room-info.ts";
 import type { Room } from "./room.ts";
-import { connect, create, enter, key, profile, settings, startMatch } from "./room-test-client.ts";
+import { connect, create, enter, saveProfile, settings, startMatch } from "./room-test-client.ts";
 
 vi.mock("./games.ts", async (original) => {
   const { games } = await original<typeof import("./games.ts")>();
@@ -61,10 +60,10 @@ async function started(
     seatCount,
     settings: { ...settings, clock: { ...settings.clock, mainMs } },
   });
-  const guest = key();
+  const guest = await saveProfile();
   const a = await enter(room.room, room.owner);
   const b = await enter(room.room, guest);
-  b.send({ type: "sit", profile });
+  b.sit();
   await Promise.all([a.snapshot(), b.snapshot()]);
   if (seatCount === 2) await startMatch([a, b], (time) => now.mockReturnValue(time));
   return { ...room, guest, a, b };
@@ -72,9 +71,9 @@ async function started(
 
 async function three(mainMs: number) {
   const room = await started(mainMs, 3);
-  const third = key();
+  const third = await saveProfile();
   const c = await enter(room.room, third);
-  c.send({ type: "sit", profile });
+  c.sit();
   await Promise.all([room.a.snapshot(), room.b.snapshot(), c.snapshot()]);
   const [initial] = await startMatch([room.a, room.b, c], (time) => now.mockReturnValue(time));
   return { ...room, third, c, initial };
@@ -107,7 +106,7 @@ async function alarm(stub: Stub) {
 }
 
 async function noSnapshot(client: Client) {
-  client.send({ type: "sit", profile });
+  client.sit();
   expect(await client.message()).toEqual({ type: "rejected", request: "sit", reason: "started" });
 }
 
@@ -307,23 +306,24 @@ it("接続中に再起動したら先に戻った席を待つ側とする", asyn
 });
 
 it("90秒で合図のない席と観戦者を閉じ、合図のある席を残す", async () => {
-  const { a, b, room, owner, stub } = await started();
-  const observer = await enter(room);
-  await runInDurableObject(stub, (_, ctx) => {
-    const ownerId = keyId(owner);
-    vi.spyOn(ctx, "getWebSocketAutoResponseTimestamp").mockImplementation((peer) =>
-      (peer.deserializeAttachment() as { id: string } | null)?.id === ownerId
-        ? new Date(start + 20_000)
-        : null,
-    );
-  });
-  at(89_999);
+  // 自動応答の時刻は偽の時計に従わないので、入室のほうを過去にする。
+  at(-50_000);
+  const { a, b, room, stub } = await started();
+  const observer = await enter(room, null);
+  const beforePing = new Date().getTime();
+  a.socket.send("ping");
+  expect(await a.next()).toMatchObject({ type: "message", data: "pong" });
+  const afterPong = new Date().getTime();
+  at(39_999);
   await alarm(stub);
-  at(90_000);
+  at(40_000);
   await alarm(stub);
   await Promise.all([b.closed(4408), observer.closed(4408)]);
-  expect((await a.snapshot()).players[1].leavesAt).toBe(start + 150_000);
-  expect((await stored(stub)).alarm).toBe(start + 110_000);
+  const leavesAt = start + 100_000;
+  expect((await a.snapshot()).players[1].leavesAt).toBe(leavesAt);
+  const alarmAt = await runInDurableObject(stub, (_, { storage }) => storage.getAlarm());
+  expect(alarmAt).toBeGreaterThanOrEqual(Math.min(beforePing + 90_000, leavesAt));
+  expect(alarmAt).toBeLessThanOrEqual(Math.min(afterPong + 90_000, leavesAt));
 });
 
 it("観戦者だけがつながっても合図の期限で起きる", async () => {
@@ -354,7 +354,7 @@ it("新しい接続の入室後に古い接続の切断通知が届いても切�
   a.socket.close(1000);
   await a.closed(1000);
 
-  b.send({ type: "sit", profile });
+  b.sit();
   expect(await b.message()).toEqual({ type: "rejected", request: "sit", reason: "started" });
   await noSnapshot(returned);
 });
@@ -460,7 +460,7 @@ it("開始前に別の席が着席しても、作った人の退室期限は延�
   at(200_000);
   const guest = await enter(room);
 
-  guest.send({ type: "sit", profile });
+  guest.sit();
 
   const snapshot = await guest.snapshot();
   expect(snapshot.players[0]).toMatchObject({ connected: false, leavesAt: start + 300_000 });
@@ -470,7 +470,7 @@ it("開始前も、期限後に Alarm より先に本人が戻ると席とホス
   const { room, owner } = await create();
   const a = await enter(room, owner);
   const b = await enter(room);
-  b.send({ type: "sit", profile });
+  b.sit();
   await Promise.all([a.snapshot(), b.snapshot()]);
   await close(a, b);
   at(300_001);
@@ -505,12 +505,14 @@ it("開始前は5分で席を空け、最後の席なら未入室の接続も閉
   const watcher = await enter(room);
   await close(a, watcher);
   const b = await enter(room);
-  b.send({ type: "sit", profile });
+  b.sit();
   await Promise.all([b.snapshot(), watcher.snapshot()]);
   await signal(stub);
   at(300_000);
   await alarm(stub);
-  expect((await watcher.snapshot()).players).toHaveLength(1);
+  const afterTimeout = await watcher.snapshot();
+  expect(afterTimeout.players).toHaveLength(1);
+  expect(afterTimeout.removals).toBe(watcher.initial.removals);
   await b.snapshot();
   at(310_000);
   await close(b, watcher);

@@ -8,8 +8,9 @@ import {
   parseSettings,
   type MatchChange,
 } from "./match.ts";
-import { parseMessage, type Message } from "./message.ts";
-import { parseProfile, type ServerMessage, type Snapshot } from "@tetraboard/protocol";
+import { parseMessage } from "./message.ts";
+import type { ClientMessage, ServerMessage, Snapshot } from "@tetraboard/protocol";
+import type { Account } from "./account.ts";
 import { shuffle } from "./random.ts";
 import {
   attend,
@@ -28,8 +29,8 @@ const heartbeatTimeout = 90_000;
 type Snapshots = Map<WebSocket, Omit<Snapshot, "now">>;
 
 interface Attachment {
-  readonly id: string;
-  readonly seenAt: number;
+  readonly account: Account | null;
+  readonly seenAt: number | null;
 }
 
 function attachment(socket: WebSocket): Attachment | null {
@@ -49,10 +50,10 @@ type NewRoom = Pick<RoomInfo, "game" | "settings" | "seatCount"> & {
 };
 
 type WaitingMessage = Extract<
-  Message,
+  ClientMessage,
   { type: "sit" | "ready" | "unready" | "changeSettings" | "remove" }
 >;
-type PlayingMessage = Exclude<Message, WaitingMessage | { type: "enter" }>;
+type PlayingMessage = Exclude<ClientMessage, WaitingMessage | { type: "enter" }>;
 type Reject = (reason: string) => void;
 
 export class Room extends DurableObject {
@@ -99,6 +100,7 @@ export class Room extends DurableObject {
       attendanceChangedAt: now,
       settingsVersion: 0,
       lastMemberId: room.players.length,
+      removed: [],
       startsAt: null,
       players: room.players.map((player, index) => ({
         ...player,
@@ -110,14 +112,17 @@ export class Room extends DurableObject {
     });
   }
 
-  fetch(): Response {
+  fetch(request: Request): Response {
     const { 0: client, 1: server } = new WebSocketPair();
     if (this.#room === undefined) {
       // 休止対応の接続はアップグレード直後の close が正しく終わらない。
       server.accept();
       server.close(4404);
     } else {
+      const auth = request.headers.get("tetraboard-auth");
+      const account = auth === null ? null : (JSON.parse(decodeURIComponent(auth)) as Account);
       this.ctx.acceptWebSocket(server);
+      server.serializeAttachment({ account, seenAt: null } satisfies Attachment);
     }
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -127,18 +132,18 @@ export class Room extends DurableObject {
     for (const socket of this.ctx.getWebSockets()) {
       if (socket.readyState !== WebSocket.OPEN) continue;
       const member = attachment(socket);
-      if (member !== null) connections.set(socket, member);
+      if (member?.seenAt != null) connections.set(socket, member);
     }
     if (include !== undefined) {
       const member = attachment(include);
-      if (member !== null) connections.set(include, member);
+      if (member?.seenAt != null) connections.set(include, member);
     }
     return connections;
   }
 
   #lastSeen(socket: WebSocket, member: Attachment): number {
     return Math.max(
-      member.seenAt,
+      member.seenAt ?? -Infinity,
       this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? -Infinity,
     );
   }
@@ -163,7 +168,7 @@ export class Room extends DurableObject {
     const stale: WebSocket[] = [];
     for (const [socket, member] of this.#connections(closing)) {
       if (this.#lastSeen(socket, member) + heartbeatTimeout > wallNow) {
-        present.add(member.id);
+        if (member.account !== null) present.add(member.account.id);
       } else if (socket !== closing) {
         stale.push(socket);
       }
@@ -190,13 +195,14 @@ export class Room extends DurableObject {
       left: player.left,
       leavesAt: leavesAt(room, player, playing),
     }));
-    for (const [socket, { id }] of this.#connections()) {
-      const you = seats.get(id) ?? "spectator";
+    for (const [socket, { account }] of this.#connections()) {
+      const you = account === null ? "spectator" : (seats.get(account.id) ?? "spectator");
       snapshots.set(socket, {
         type: "snapshot",
         game: room.game,
         settings: room.settings,
         settingsVersion: room.settingsVersion,
+        removals: room.removed.length,
         startsAt: room.startsAt,
         seatCount: room.seatCount,
         players,
@@ -225,7 +231,11 @@ export class Room extends DurableObject {
 
     const message = parseMessage(data);
     const member = attachment(socket);
-    if (message === null || (message.type === "enter") !== (member === null)) {
+    if (
+      message === null ||
+      member === null ||
+      (message.type === "enter") !== (member.seenAt === null)
+    ) {
       this.#depart(socket, 4400);
       return;
     }
@@ -234,10 +244,10 @@ export class Room extends DurableObject {
     const wallNow = Date.now();
     const context = matchContext(this.#match, wallNow);
     try {
-      if (member !== null) socket.serializeAttachment({ ...member, seenAt: wallNow });
+      if (member.seenAt !== null) socket.serializeAttachment({ ...member, seenAt: wallNow });
       this.#attend(wallNow);
       if (message.type === "enter") {
-        socket.serializeAttachment({ id: message.id, seenAt: wallNow } satisfies Attachment);
+        socket.serializeAttachment({ ...member, seenAt: wallNow } satisfies Attachment);
         const beforeEnter = this.#room;
         this.#attend(wallNow);
         // 観戦者も部屋の退室期限より先に合図の期限を迎えることがある。
@@ -246,8 +256,8 @@ export class Room extends DurableObject {
       this.#expire(context, wallNow);
       const room = this.#room;
       if (room === undefined) return;
-      if (message.type === "enter" || member === null) return;
-      const seat = room.players.findIndex((player) => player.id === member.id);
+      if (message.type === "enter") return;
+      const seat = room.players.findIndex((player) => player.id === member.account?.id);
       const reject: Reject = (reason) =>
         send(socket, { type: "rejected", request: message.type, reason });
       switch (message.type) {
@@ -256,7 +266,7 @@ export class Room extends DurableObject {
         case "unready":
         case "changeSettings":
         case "remove":
-          this.#handleWaiting(message, member.id, seat, room, wallNow, reject);
+          this.#handleWaiting(message, member.account, seat, room, wallNow, reject);
           break;
         default:
           this.#handleMember(message, seat, room, context, wallNow, reject);
@@ -311,7 +321,7 @@ export class Room extends DurableObject {
 
   #handleWaiting(
     message: WaitingMessage,
-    id: string,
+    account: Account | null,
     seat: number,
     room: RoomInfo,
     now: number,
@@ -321,19 +331,18 @@ export class Room extends DurableObject {
     const player = room.players[seat];
     switch (message.type) {
       case "sit": {
-        const profile = parseProfile(message.profile);
-        if (profile === null) return reject("invalid_profile");
-        if (player === undefined && room.players.length >= room.seatCount) return reject("full");
-        const players = [...room.players];
-        if (player !== undefined) {
-          if (profile.name === player.profile.name && profile.icon === player.profile.icon) return;
-          players[seat] = { ...player, profile };
-        } else {
-          const memberId = room.lastMemberId + 1;
-          players.push({ id, profile, memberId, ready: false, left: false, awaySince: null });
-          room = { ...room, lastMemberId: memberId };
+        if (player !== undefined) return;
+        if (account === null) return reject("no_account");
+        if (room.removed.includes(account.id, message.removals)) {
+          return reject("seat_changed");
         }
-        this.#save(withPlayers(room, players, now));
+        if (room.players.length >= room.seatCount) return reject("full");
+        const memberId = room.lastMemberId + 1;
+        const players = [
+          ...room.players,
+          { ...account, memberId, ready: false, left: false, awaySince: null },
+        ];
+        this.#save(withPlayers({ ...room, lastMemberId: memberId }, players, now));
         break;
       }
       case "ready":
@@ -351,7 +360,7 @@ export class Room extends DurableObject {
         break;
       }
       case "changeSettings": {
-        if (hostOf(room)?.id !== id) return reject("not_host");
+        if (!player || hostOf(room) !== player) return reject("not_host");
         const settings = parseSettings(room, message.settings);
         if (settings === null) return reject("invalid_settings");
         const updated = changeSettings(room, settings, now);
@@ -359,12 +368,12 @@ export class Room extends DurableObject {
         break;
       }
       case "remove": {
-        if (hostOf(room)?.id !== id) return reject("not_host");
+        if (!player || hostOf(room) !== player) return reject("not_host");
         const target = room.players.find((candidate) => candidate.memberId === message.memberId);
-        if (target === undefined || target.id === id) return reject("not_found");
+        if (target === undefined || target.id === player.id) return reject("not_found");
         this.#save(
           withPlayers(
-            room,
+            { ...room, removed: [...room.removed, target.id] },
             room.players.filter((candidate) => candidate !== target),
             now,
           ),
@@ -434,7 +443,8 @@ export class Room extends DurableObject {
 
     for (const peer of this.ctx.getWebSockets()) {
       if (peer.readyState !== WebSocket.OPEN) continue;
-      const code = attachment(peer)?.id === id ? 1000 : this.#room === undefined ? 4404 : null;
+      const code =
+        attachment(peer)?.account?.id === id ? 1000 : this.#room === undefined ? 4404 : null;
       if (code !== null) {
         this.#close(peer, code);
       }
