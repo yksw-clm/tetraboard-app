@@ -2,6 +2,8 @@ import type { Profile } from "@tetraboard/protocol";
 
 export interface Player {
   readonly id: string;
+  readonly memberId: number;
+  readonly ready: boolean;
   readonly profile: Profile;
   readonly left: boolean;
   readonly awaySince: number | null;
@@ -10,17 +12,38 @@ export interface Player {
 export interface RoomInfo {
   readonly game: string;
   readonly settings: unknown;
+  readonly settingsVersion: number;
+  readonly lastMemberId: number;
+  readonly startsAt: number | null;
   readonly seatCount: number;
   readonly players: readonly Player[];
   readonly started: boolean;
   readonly attendanceChangedAt: number;
 }
 
+const countdown = 3_000;
 const attendedGrace = 60_000;
 const unattendedGrace = 300_000;
 
 export function hasPlayers(room: RoomInfo): boolean {
   return room.players.some(({ left }) => !left);
+}
+
+export function hostOf(room: RoomInfo): Player | null {
+  let host: Player | null = null;
+  for (const player of room.players) {
+    if (!player.left && (host === null || player.memberId < host.memberId)) host = player;
+  }
+  return host;
+}
+
+export function changeSettings(room: RoomInfo, settings: unknown, now: number): RoomInfo {
+  if (JSON.stringify(settings) === JSON.stringify(room.settings)) return room;
+  return withPlayers(
+    { ...room, settings, settingsVersion: room.settingsVersion + 1 },
+    room.players.map((player) => ({ ...player, ready: false })),
+    now,
+  );
 }
 
 function hasConnectedPlayer(players: readonly Player[]): boolean {
@@ -34,7 +57,14 @@ export function withPlayers(
   ended = false,
 ): RoomInfo {
   const changed = !ended && hasConnectedPlayer(room.players) !== hasConnectedPlayer(players);
-  return { ...room, players, attendanceChangedAt: changed ? now : room.attendanceChangedAt };
+  const canStart =
+    !room.started && players.length === room.seatCount && players.every(({ ready }) => ready);
+  return {
+    ...room,
+    players,
+    startsAt: canStart ? (room.startsAt ?? now + countdown) : null,
+    attendanceChangedAt: changed ? now : room.attendanceChangedAt,
+  };
 }
 
 export function attend(
@@ -46,7 +76,9 @@ export function attend(
   const players = room.players.map((player) => {
     if (player.left) return player;
     const awaySince = present.has(player.id) ? null : (player.awaySince ?? now);
-    return awaySince === player.awaySince ? player : { ...player, awaySince };
+    return awaySince === player.awaySince
+      ? player
+      : { ...player, awaySince, ready: awaySince === null && player.ready };
   });
   return players.every((player, seat) => player === room.players[seat])
     ? room

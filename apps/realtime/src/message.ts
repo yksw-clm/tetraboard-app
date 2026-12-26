@@ -22,6 +22,21 @@ export function parseMessage(data: string | ArrayBuffer): Message | null {
     }
     case "sit":
       return { type: "sit", profile: "profile" in input ? input.profile : undefined };
+    case "ready":
+      return "settingsVersion" in input &&
+        typeof input.settingsVersion === "number" &&
+        "memberId" in input &&
+        typeof input.memberId === "number"
+        ? { type: "ready", settingsVersion: input.settingsVersion, memberId: input.memberId }
+        : null;
+    case "unready":
+      return { type: "unready" };
+    case "changeSettings":
+      return "settings" in input ? { type: "changeSettings", settings: input.settings } : null;
+    case "remove":
+      return "memberId" in input && typeof input.memberId === "number"
+        ? { type: "remove", memberId: input.memberId }
+        : null;
     case "act":
       return "turn" in input && typeof input.turn === "number" && "action" in input
         ? { type: "act", turn: input.turn, action: input.action }

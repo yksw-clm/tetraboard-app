@@ -68,6 +68,13 @@ it("実際の WebSocket で作成、終局、退室、再接続まで通る", as
   const players = [first, second];
   const receivers = [...players, observer];
   let snapshots = await Promise.all(receivers.map((client) => client.snapshot()));
+  for (const client of players) {
+    client.ready();
+    snapshots = await Promise.all(receivers.map((receiver) => receiver.snapshot()));
+  }
+  expect(snapshots[0]).toMatchObject({ match: null, startsAt: expect.any(Number) });
+  snapshots = await Promise.all(receivers.map((receiver) => receiver.snapshot()));
+  expect(snapshots[0].match).not.toBeNull();
   function view() {
     return snapshots[2].match?.view as ClockedView<ReversiTypes>;
   }

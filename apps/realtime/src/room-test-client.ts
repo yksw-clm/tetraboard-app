@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { exports } from "cloudflare:workers";
 import { afterEach, expect } from "vitest";
-import type { CreateRoom } from "@tetraboard/protocol";
+import type { ClientMessage, CreateRoom, Snapshot } from "@tetraboard/protocol";
 import { listen } from "./socket-test-client.ts";
 
 const host = "https://example.test";
@@ -56,4 +56,47 @@ export async function enter(room: string, id = key()) {
   const client = await connect(room);
   client.send({ type: "enter", key: id });
   return { ...client, initial: await client.snapshot() };
+}
+
+type Client = Awaited<ReturnType<typeof enter>>;
+
+export async function readyAll(clients: readonly Client[], witnesses: readonly Client[] = []) {
+  const receivers = [...clients, ...witnesses];
+  let snapshots: Snapshot[] = [];
+  for (const client of clients) {
+    client.ready();
+    snapshots = await Promise.all(receivers.map((receiver) => receiver.snapshot()));
+  }
+  return snapshots;
+}
+
+export async function startedSnapshot(client: Client, request: ClientMessage["type"]) {
+  const first = await client.message();
+  const second = await client.message();
+  const [snapshot, rejection] = first.type === "snapshot" ? [first, second] : [second, first];
+  expect(rejection).toEqual({ type: "rejected", request, reason: "started" });
+  if (snapshot.type !== "snapshot") throw new Error("Expected a snapshot");
+  return snapshot;
+}
+
+export async function startMatch(
+  clients: readonly Client[],
+  setNow: (now: number) => void,
+  witnesses: readonly Client[] = [],
+) {
+  const now = Date.now();
+  setNow(now - 3_000);
+  await readyAll(clients, witnesses);
+  setNow(now);
+  clients[0].send({ type: "unready" });
+  const rejection = { type: "rejected", request: "unready", reason: "started" };
+  const snapshots = await Promise.all([
+    startedSnapshot(clients[0], "unready"),
+    ...[...clients.slice(1), ...witnesses].map((client) => client.snapshot()),
+  ]);
+  for (const client of clients.slice(1)) {
+    client.send({ type: "unready" });
+    expect(await client.message()).toEqual(rejection);
+  }
+  return snapshots;
 }

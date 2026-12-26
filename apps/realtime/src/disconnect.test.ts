@@ -11,7 +11,7 @@ import { keyId } from "./key.ts";
 import type { Snapshot } from "@tetraboard/protocol";
 import type { RoomInfo } from "./room-info.ts";
 import type { Room } from "./room.ts";
-import { connect, create, enter, key, profile, settings } from "./room-test-client.ts";
+import { connect, create, enter, key, profile, settings, startMatch } from "./room-test-client.ts";
 
 vi.mock("./games.ts", async (original) => {
   const { games } = await original<typeof import("./games.ts")>();
@@ -66,6 +66,7 @@ async function started(
   const b = await enter(room.room, guest);
   b.send({ type: "sit", profile });
   await Promise.all([a.snapshot(), b.snapshot()]);
+  if (seatCount === 2) await startMatch([a, b], (time) => now.mockReturnValue(time));
   return { ...room, guest, a, b };
 }
 
@@ -74,7 +75,8 @@ async function three(mainMs: number) {
   const third = key();
   const c = await enter(room.room, third);
   c.send({ type: "sit", profile });
-  const [initial] = await Promise.all([room.a.snapshot(), room.b.snapshot(), c.snapshot()]);
+  await Promise.all([room.a.snapshot(), room.b.snapshot(), c.snapshot()]);
+  const [initial] = await startMatch([room.a, room.b, c], (time) => now.mockReturnValue(time));
   return { ...room, third, c, initial };
 }
 
@@ -462,6 +464,24 @@ it("開始前に別の席が着席しても、作った人の退室期限は延�
 
   const snapshot = await guest.snapshot();
   expect(snapshot.players[0]).toMatchObject({ connected: false, leavesAt: start + 300_000 });
+});
+
+it("開始前も、期限後に Alarm より先に本人が戻ると席とホストを保つ", async () => {
+  const { room, owner } = await create();
+  const a = await enter(room, owner);
+  const b = await enter(room);
+  b.send({ type: "sit", profile });
+  await Promise.all([a.snapshot(), b.snapshot()]);
+  await close(a, b);
+  at(300_001);
+
+  const returned = await enter(room, owner);
+
+  expect(returned.initial).toMatchObject({
+    you: 0,
+    match: null,
+    players: [{ host: true, connected: true, leavesAt: null }, { host: false }],
+  });
 });
 
 it("本物の ping への自動応答で接続が維持される", async () => {
