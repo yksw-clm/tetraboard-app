@@ -83,7 +83,7 @@ export class Room extends DurableObject {
   fetch(): Response {
     const { 0: client, 1: server } = new WebSocketPair();
     if (this.#room === undefined) {
-      // 休止対応の接続はアップグレード直後の close がクライアントまで届かない。
+      // 休止対応の接続はアップグレード直後の close が正しく終わらない。
       server.accept();
       server.close(4404);
     } else {
@@ -164,8 +164,8 @@ export class Room extends DurableObject {
       } else if (member !== null) {
         this.#handleMember(socket, message, member.id, room);
       }
-    } catch {
-      console.error("Room WebSocket message processing failed", message.type);
+    } catch (error) {
+      console.error("Room WebSocket message processing failed", message.type, error);
       this.#disconnect(socket, 1011);
       return;
     }
