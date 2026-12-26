@@ -13,7 +13,7 @@ export interface RoomInfo {
   readonly seatCount: number;
   readonly players: readonly Player[];
   readonly started: boolean;
-  readonly attendedSince: number | null;
+  readonly attendanceChangedAt: number;
 }
 
 const attendedGrace = 60_000;
@@ -23,9 +23,13 @@ export function hasPlayers(room: RoomInfo): boolean {
   return room.players.some(({ left }) => !left);
 }
 
+function hasConnectedPlayer(players: readonly Player[]): boolean {
+  return players.some(({ left, awaySince }) => !left && awaySince === null);
+}
+
 export function withPlayers(room: RoomInfo, players: readonly Player[], now: number): RoomInfo {
-  const present = players.some(({ left, awaySince }) => !left && awaySince === null);
-  return { ...room, players, attendedSince: present ? (room.attendedSince ?? now) : null };
+  const changed = hasConnectedPlayer(room.players) !== hasConnectedPlayer(players);
+  return { ...room, players, attendanceChangedAt: changed ? now : room.attendanceChangedAt };
 }
 
 export function attend(room: RoomInfo, present: ReadonlySet<string>, now: number): RoomInfo {
@@ -41,15 +45,9 @@ export function attend(room: RoomInfo, present: ReadonlySet<string>, now: number
 
 export function leavesAt(room: RoomInfo, player: Player, playing: boolean): number | null {
   if (player.left || player.awaySince === null) return null;
-  if (!playing) return player.awaySince + unattendedGrace;
-  if (room.attendedSince !== null) {
-    return Math.max(player.awaySince, room.attendedSince) + attendedGrace;
-  }
-  const unattendedSince = room.players.reduce(
-    (latest, seat) => (seat.left ? latest : Math.max(latest, seat.awaySince ?? latest)),
-    player.awaySince,
-  );
-  return unattendedSince + unattendedGrace;
+  if (!room.started) return player.awaySince + unattendedGrace;
+  const grace = playing && hasConnectedPlayer(room.players) ? attendedGrace : unattendedGrace;
+  return Math.max(player.awaySince, room.attendanceChangedAt) + grace;
 }
 
 export function nextLeave(

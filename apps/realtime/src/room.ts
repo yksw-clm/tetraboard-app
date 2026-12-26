@@ -36,7 +36,7 @@ function send(socket: WebSocket, message: ServerMessage): void {
   }
 }
 
-type NewRoom = Omit<RoomInfo, "started" | "players" | "attendedSince"> & {
+type NewRoom = Omit<RoomInfo, "started" | "players" | "attendanceChangedAt"> & {
   readonly players: readonly Omit<Player, "left" | "awaySince">[];
 };
 
@@ -81,7 +81,7 @@ export class Room extends DurableObject {
     this.#save({
       ...room,
       started: false,
-      attendedSince: null,
+      attendanceChangedAt: now,
       players: room.players.map((player) => ({ ...player, left: false, awaySince: now })),
     });
   }

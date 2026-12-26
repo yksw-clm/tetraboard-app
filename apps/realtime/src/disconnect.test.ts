@@ -532,3 +532,61 @@ it("2人目の脱落の保存が失敗しても、1人目の脱落を配信す�
   await alarm(stub);
   expect((await c.snapshot()).players.map(({ left }) => left)).toEqual([true, true, false]);
 });
+
+it("再起動後に唯一戻った席が退室しても、残った席にはそこから5分の猶予がある", async () => {
+  const { a, b, c, room, third } = await three(1_000_000);
+  await close(a, c);
+  await b.snapshot();
+  await close(b, c);
+  await abortAllDurableObjects();
+  await c.closed(1006);
+
+  at(330_000);
+  const returned = await enter(room, third);
+  expect(returned.initial.players.slice(0, 2).map(({ leavesAt }) => leavesAt)).toEqual([
+    start + 390_000,
+    start + 390_000,
+  ]);
+  const observer = await enter(room);
+  at(340_000);
+  returned.send({ type: "leave", started: true });
+  await returned.closed(1000);
+  const snapshot = await observer.snapshot();
+  expect(snapshot.players.slice(0, 2).map(({ leavesAt }) => leavesAt)).toEqual([
+    start + 640_000,
+    start + 640_000,
+  ]);
+  const resumed = exports.Room.getByName(room);
+  await signal(resumed);
+  at(639_999);
+  await alarm(resumed);
+  expect((await stored(resumed)).room?.players.map(({ left }) => left)).toEqual([
+    false,
+    false,
+    true,
+  ]);
+});
+
+it("再起動後に唯一戻った席が投了しても、切断中の席の退室期限は過去に戻らない", async () => {
+  const { a, b, room, guest } = await started(1_000_000);
+  await close(a, b);
+  await abortAllDurableObjects();
+  await b.closed(1006);
+
+  at(330_000);
+  const returned = await enter(room, guest);
+  expect(returned.initial.players[0].leavesAt).toBe(start + 390_000);
+  at(340_000);
+  returned.send({ type: "resign" });
+  const ended = await returned.snapshot();
+  reason(ended, 1, "resigned");
+  expect(ended.players[0]).toMatchObject({ left: false, leavesAt: start + 630_000 });
+  const resumed = exports.Room.getByName(room);
+  await signal(resumed);
+  at(629_999);
+  await alarm(resumed);
+  await noSnapshot(returned);
+  at(630_000);
+  await alarm(resumed);
+  expect((await returned.snapshot()).players[0]).toMatchObject({ left: true, leavesAt: null });
+});
