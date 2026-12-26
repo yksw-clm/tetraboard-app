@@ -340,6 +340,22 @@ test("再生は同じ点への着手と完成の並びを記録どおりに適�
   expect(state.outcome).toEqual(outcome);
 });
 
+test("着手の出来事を適用すると次の番が始まるまで番がなくなる", () => {
+  const { state } = startMatch(fourGomoku, settings, 4, context);
+
+  const next = fourGomoku.apply(state, { type: "placed", seat: 0, square: 0, lines: [] });
+
+  expect(fourGomoku.turns(next)).toEqual([]);
+});
+
+test("番の席が抜けた出来事を適用すると次の番が始まるまで番がなくなる", () => {
+  const { state } = startMatch(fourGomoku, settings, 4, context);
+
+  const next = fourGomoku.apply(state, { type: "withdrew", seat: 0, reason: "left" });
+
+  expect(fourGomoku.turns(next)).toEqual([]);
+});
+
 test("知らない出来事を含む記録は再生できない", () => {
   const event = { type: "unknown" } as unknown as Event;
 

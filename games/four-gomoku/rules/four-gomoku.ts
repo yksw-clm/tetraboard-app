@@ -65,7 +65,7 @@ function finished({ completed, withdrawn }: Position, active: readonly Seat[]): 
   ];
   return {
     type: "finished",
-    outcome: outcome.toSorted((a, b) => a.rank - b.rank || a.seats[0] - b.seats[0]),
+    outcome: outcome.toSorted((a, b) => a.rank - b.rank),
   };
 }
 
