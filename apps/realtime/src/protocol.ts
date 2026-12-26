@@ -22,6 +22,8 @@ export interface CreateRoom {
 export type ClientMessage =
   | { readonly type: "enter"; readonly key: string }
   | { readonly type: "sit"; readonly profile: Profile }
+  | { readonly type: "act"; readonly turn: number; readonly action: unknown }
+  | { readonly type: "resign" }
   | { readonly type: "leave" };
 
 export type ServerMessage =
@@ -42,5 +44,6 @@ export interface Snapshot {
 export interface PlayerView {
   readonly profile: Profile;
   readonly connected: boolean;
+  readonly left: boolean;
   readonly leavesAt: number | null;
 }
