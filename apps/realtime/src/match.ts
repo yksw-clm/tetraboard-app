@@ -27,7 +27,7 @@ type EventRow = {
 
 export function createEventsTable(sql: SqlStorage): void {
   sql.exec(
-    "CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, event TEXT NOT NULL)",
+    "CREATE TABLE events (seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, event TEXT NOT NULL)",
   );
 }
 

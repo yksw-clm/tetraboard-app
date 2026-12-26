@@ -279,10 +279,11 @@ it("開始の書き込みが失敗しても席は残り、再接続で開始で�
   expect((await first.snapshot()).match).not.toBeNull();
 });
 
-it("期限の保存後に退室の保存だけが失敗しても、相手と観戦者に時間切れを配信する", async () => {
+it("期限の保存後に退室の保存だけが失敗しても、残った全接続に時間切れを配信する", async () => {
   const now = freeze();
-  const { room, first, second, stub } = await started();
+  const { room, first, second, owner, stub } = await started();
   const observer = await enter(room);
+  const duplicate = await enter(room, owner);
   const before = await stored(stub);
   await runInDurableObject(stub, (_, { storage }) => {
     const original = storage.transactionSync.bind(storage);
@@ -298,9 +299,13 @@ it("期限の保存後に退室の保存だけが失敗しても、相手と観�
   now.mockReturnValue(deadline);
   first.send({ type: "leave" });
   await first.closed(1011);
-  for (const snapshot of await Promise.all([second.snapshot(), observer.snapshot()])) {
+  const receivers = [second, observer, duplicate];
+  for (const client of receivers) client.send({ type: "sit", profile });
+  for (const client of receivers) {
+    const snapshot = await client.snapshot();
     expect(view(snapshot).game.withdrawn).toEqual({ seat: 0, reason: "timeout" });
-    expect(snapshot.players[0]).toMatchObject({ left: false, connected: false });
+    expect(snapshot.players[0]).toMatchObject({ left: false, connected: true });
+    expect(await client.message()).toEqual({ type: "rejected", request: "sit", reason: "started" });
   }
   const after = await stored(stub);
   expect(after.room).toEqual(before.room);
@@ -374,31 +379,6 @@ it("3席で1人だけ退室し、残った席の番と期限を保って対局�
   a.send({ type: "act", turn: 1, action: "continue" });
   expect((await a.snapshot()).match).toMatchObject({ view: { choice: "continue", outcome: null } });
   await rejected(b, { type: "sit", profile }, "started");
-});
-
-it("開始欄と出来事の表がない既存のルームでも対局を始められる", async () => {
-  const { room, owner, stub } = await create();
-  await runInDurableObject(stub, (_, { storage }) => {
-    const existing = storage.kv.get<{ players: { id: string }[] }>("room")!;
-    storage.kv.put("room", {
-      game: "reversi",
-      settings,
-      seatCount: 2,
-      players: [{ id: existing.players[0].id, profile }],
-    });
-    storage.sql.exec("DROP TABLE events");
-  });
-  await evictDurableObject(stub);
-  const first = await enter(room, owner);
-  expect(first.initial.players[0].left).toBe(false);
-  const second = await enter(room);
-  second.send({ type: "sit", profile: opponent });
-  await Promise.all([first.snapshot(), second.snapshot()]);
-  expect(await stored(stub)).toMatchObject({
-    room: { started: true, players: [{ left: false }, { left: false }] },
-    events: [{ at: expect.any(Number) }],
-    alarm: expect.any(Number),
-  });
 });
 
 it("期限の更新後に取引が失敗しても Alarm は前の時刻に戻る", async () => {

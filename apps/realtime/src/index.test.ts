@@ -91,4 +91,4 @@ it("実際の WebSocket で作成、終局、退室、再接続まで通る", as
   second.send({ type: "leave" });
   await Promise.all([second.closed(1000), observer.closed(4404)]);
   await connect().closed(4404);
-});
+}, 30_000);

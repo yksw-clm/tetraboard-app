@@ -20,16 +20,10 @@ interface RoomInfo {
   readonly started: boolean;
 }
 
-type StoredRoom = Omit<NewRoom, "players"> & {
-  readonly started?: boolean;
-  readonly players: readonly (Omit<Player, "left"> & Partial<Pick<Player, "left">>)[];
-};
-
 type Snapshots = Map<WebSocket, Omit<Snapshot, "now">>;
 
 interface Attachment {
   readonly id: string;
-  readonly enteredAt: number;
 }
 
 function attachment(socket: WebSocket): Attachment | null {
@@ -58,14 +52,10 @@ export class Room extends DurableObject {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    const stored = ctx.storage.kv.get<StoredRoom>("room");
-    if (stored?.players.some(({ left }) => !left)) {
-      this.#room = {
-        ...stored,
-        started: stored.started ?? false,
-        players: stored.players.map((player) => ({ ...player, left: player.left ?? false })),
-      };
-      if (stored.started) this.#match = Match.load(ctx.storage.sql, stored);
+    const room = ctx.storage.kv.get<RoomInfo>("room");
+    if (room !== undefined && hasPlayers(room)) {
+      this.#room = room;
+      if (room.started) this.#match = Match.load(ctx.storage.sql, room);
     }
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -77,8 +67,7 @@ export class Room extends DurableObject {
     const deadline = active ? (match?.deadline ?? null) : null;
     storage.transactionSync(() => {
       if (room !== this.#room) storage.kv.put("room", room);
-      // タスク 1 で作成済みのルームにも、開始時に表を用意する。
-      if (this.#room === undefined || (room.started && !this.#room.started)) {
+      if (this.#room === undefined) {
         createEventsTable(storage.sql);
       }
       if (change !== undefined) appendEvents(storage.sql, change);
@@ -183,7 +172,7 @@ export class Room extends DurableObject {
     const context = matchContext(this.#match);
     try {
       if (message.type === "enter") {
-        socket.serializeAttachment({ id: message.id, enteredAt: context.now } satisfies Attachment);
+        socket.serializeAttachment({ id: message.id } satisfies Attachment);
       }
       this.#expire(room, context);
       if (message.type === "enter") {
