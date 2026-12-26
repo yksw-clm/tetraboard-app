@@ -101,7 +101,11 @@ export class Match {
     return result.ok ? this.#advance(result, context) : result;
   }
 
-  withdraw(seat: number, reason: "left" | "resigned", context: Context): MatchChange {
+  withdraw(
+    seat: number,
+    reason: "left" | "resigned" | "disconnected",
+    context: Context,
+  ): MatchChange {
     return this.#advance(withdraw(this.game, this.state, seat, reason, context), context);
   }
 

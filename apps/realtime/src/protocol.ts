@@ -18,6 +18,8 @@ export interface CreateRoom {
 /**
  * 接続したらすぐ enter を送る。入室前にルームが消えると切断通知が届かないことが
  * あるため、しばらく応答がなければつなぎ直す。
+ * 接続中は対局の有無にかかわらず20秒ごとに文字列 ping を送り、
+ * pong が返らない場合や、合図の途絶を示す 4408 で閉じた場合はつなぎ直す。
  */
 export type ClientMessage =
   | { readonly type: "enter"; readonly key: string }
@@ -51,5 +53,6 @@ export interface PlayerView {
   /** 退室済みの席は、本人が見に戻っても false。 */
   readonly connected: boolean;
   readonly left: boolean;
+  /** 戻らなければ退室とみなす時刻。過ぎてもサーバーの結果を待つ。 */
   readonly leavesAt: number | null;
 }
