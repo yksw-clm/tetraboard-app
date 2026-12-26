@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { exports } from "cloudflare:workers";
 import { afterEach, expect } from "vitest";
-import type { CreateRoom } from "./protocol.ts";
+import type { CreateRoom } from "@tetraboard/protocol";
 import { listen } from "./socket-test-client.ts";
 
 const host = "https://example.test";

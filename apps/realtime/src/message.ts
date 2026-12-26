@@ -1,5 +1,5 @@
 import { keyId } from "./key.ts";
-import type { ClientMessage } from "./protocol.ts";
+import type { ClientMessage } from "@tetraboard/protocol";
 
 export type Message =
   | Exclude<ClientMessage, { type: "enter" | "sit" }>

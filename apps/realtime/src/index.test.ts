@@ -5,7 +5,7 @@ import type { ClockedView } from "@tetraboard/clock";
 import { legalMoves, type ReversiTypes } from "@tetraboard/reversi/rules";
 import { createServer } from "vite";
 import { expect, it, onTestFinished } from "vitest";
-import type { CreateRoom } from "./protocol.ts";
+import type { CreateRoom } from "@tetraboard/protocol";
 import { listen } from "./socket-test-client.ts";
 
 const key = () => randomBytes(32).toString("base64url");

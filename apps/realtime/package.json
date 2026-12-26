@@ -10,6 +10,7 @@
   "dependencies": {
     "@tetraboard/clock": "workspace:*",
     "@tetraboard/game-core": "workspace:*",
+    "@tetraboard/protocol": "workspace:*",
     "@tetraboard/reversi": "workspace:*"
   },
   "devDependencies": {

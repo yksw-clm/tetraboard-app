@@ -8,7 +8,7 @@ import { exports } from "cloudflare:workers";
 import type { Game } from "@tetraboard/game-core";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import { keyId } from "./key.ts";
-import type { Snapshot } from "./protocol.ts";
+import type { Snapshot } from "@tetraboard/protocol";
 import type { RoomInfo } from "./room-info.ts";
 import type { Room } from "./room.ts";
 import { connect, create, enter, key, profile, settings } from "./room-test-client.ts";

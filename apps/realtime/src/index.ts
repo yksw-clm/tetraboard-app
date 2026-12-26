@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { games } from "./games.ts";
 import { keyId } from "./key.ts";
-import { parseProfile } from "./profile.ts";
+import { parseProfile } from "@tetraboard/protocol";
 
 export { Room } from "./room.ts";
 
