@@ -145,9 +145,10 @@ export class Room extends DurableObject {
     return snapshots;
   }
 
-  #publish(before: Snapshots, now = matchContext(this.#match).now): void {
+  #publish(before: Snapshots, wallNow = Date.now()): void {
     for (const [socket, snapshot] of this.#snapshots(this.#connections())) {
       if (JSON.stringify(before.get(socket)) !== JSON.stringify(snapshot)) {
+        const now = this.#match?.snapshotTime(snapshot.match?.view, wallNow) ?? wallNow;
         send(socket, { ...snapshot, now });
       }
     }
@@ -169,7 +170,8 @@ export class Room extends DurableObject {
     }
 
     const before = this.#snapshots(this.#connections());
-    const context = matchContext(this.#match);
+    const wallNow = Date.now();
+    const context = matchContext(this.#match, wallNow);
     try {
       if (message.type === "enter") {
         socket.serializeAttachment({ id: message.id } satisfies Attachment);
@@ -182,10 +184,10 @@ export class Room extends DurableObject {
       }
     } catch (error) {
       console.error("Room WebSocket message processing failed", message.type, error);
-      this.#disconnect(socket, 1011, undefined, before, context.now);
+      this.#disconnect(socket, 1011, undefined, before, wallNow);
       return;
     }
-    this.#publish(before, context.now);
+    this.#publish(before, wallNow);
   }
 
   #startIfReady(room: RoomInfo, context: Context): boolean {
@@ -210,9 +212,10 @@ export class Room extends DurableObject {
     const room = this.#room;
     if (room === undefined) return;
     const before = this.#snapshots(this.#connections());
-    const context = matchContext(this.#match);
+    const wallNow = Date.now();
+    const context = matchContext(this.#match, wallNow);
     this.#expire(room, context, true);
-    this.#publish(before, context.now);
+    this.#publish(before, wallNow);
   }
 
   #handleMember(
@@ -296,11 +299,11 @@ export class Room extends DurableObject {
     code: number,
     reason?: string,
     before = this.#snapshots(this.#connections(socket)),
-    now?: number,
+    wallNow?: number,
   ): void {
     socket.serializeAttachment(null);
     socket.close(code, reason);
-    this.#publish(before, now);
+    this.#publish(before, wallNow);
   }
 
   webSocketClose(socket: WebSocket, code: number, reason: string): void {

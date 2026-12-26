@@ -219,6 +219,66 @@ it("隠れた操作を本人にだけ配信し、復帰しても相手の値を�
   expect(returned.initial.match).toMatchObject({ view: { choice: null }, turn: 1 });
 });
 
+it("非公開の操作で休止復帰や再接続後の表示時刻が変わらない", async () => {
+  const now = freeze();
+
+  async function observe(withChoice: boolean) {
+    now.mockReturnValue(startTime);
+    const { room, first, second, guest, stub } = await started({ game: "secret" });
+    const observer = await enter(room);
+    now.mockReturnValue(startTime + 10_000);
+    if (withChoice) {
+      first.send({ type: "act", turn: 1, action: "private choice" });
+      await first.snapshot();
+    }
+    await rejected(second, { type: "sit", profile }, "started");
+    await rejected(observer, { type: "sit", profile }, "started");
+
+    await evictDurableObject(stub);
+    now.mockReturnValue(startTime + 5_000);
+    second.socket.close(1000);
+    await second.closed(1000);
+    const disconnected = await observer.snapshot();
+    const returned = await enter(room, guest);
+    const reconnected = await observer.snapshot();
+    const newObserver = await enter(room);
+    await rejected(newObserver, { type: "sit", profile }, "started");
+
+    returned.send({ type: "act", turn: 1, action: "another choice" });
+    await returned.snapshot();
+    const lastAt = (await stored(stub)).events.at(-1)?.at;
+    vi.mocked(crypto.getRandomValues).mockRestore();
+    return {
+      snapshots: [disconnected, returned.initial, reconnected, newObserver.initial],
+      lastAt,
+    };
+  }
+
+  const withoutChoice = await observe(false);
+  const withChoice = await observe(true);
+  expect(withChoice.snapshots).toEqual(withoutChoice.snapshots);
+  expect(withChoice.snapshots.map(({ now: shown }) => shown)).toEqual(
+    Array(4).fill(startTime + 5_000),
+  );
+  expect(withChoice.lastAt).toBe(startTime + 10_000);
+  expect(withoutChoice.lastAt).toBe(startTime + 5_000);
+});
+
+it.each([
+  { type: "increment", mainMs: 60_000, incrementMs: 0 },
+  { type: "byoyomi", mainMs: 60_000, periodMs: 5_000 },
+])("時計が戻っても、配信する時刻は表示中の番が始まった時刻を下回らない ($type)", async (clock) => {
+  const now = freeze();
+  const { room, first, second, stub } = await started({ settings: { game: {}, clock } });
+  const turnStart = startTime + 10_000;
+  now.mockReturnValue(turnStart);
+  first.send(move);
+  await Promise.all([first.snapshot(), second.snapshot()]);
+  await evictDurableObject(stub);
+  now.mockReturnValue(startTime + 5_000);
+  expect((await enter(room)).initial.now).toBe(turnStart);
+});
+
 async function failInsert(stub: Stub, seq: number) {
   await runInDurableObject(stub, (_, { storage }) => {
     storage.sql.exec(`CREATE TRIGGER fail_event AFTER INSERT ON events WHEN NEW.seq = ${seq}

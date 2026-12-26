@@ -36,6 +36,7 @@ export type ServerMessage =
 
 export interface Snapshot {
   readonly type: "snapshot";
+  /** 端末の時刻との差を補うためのサーバー時刻。表示中の時計の開始時刻を下回らない。 */
   readonly now: number;
   readonly game: string;
   readonly settings: unknown;

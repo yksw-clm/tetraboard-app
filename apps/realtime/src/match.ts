@@ -6,11 +6,10 @@ import {
   withdraw,
   type ActRequest,
   type Context,
-  type Game,
   type Step,
   type Viewer,
 } from "@tetraboard/game-core";
-import { games } from "./games.ts";
+import { games, type RoomGame } from "./games.ts";
 import { random } from "./random.ts";
 
 interface MatchInfo {
@@ -51,7 +50,7 @@ export interface MatchChange {
 
 export class Match {
   private constructor(
-    private readonly game: Game,
+    private readonly game: RoomGame,
     private readonly state: unknown,
     readonly seq: number,
     readonly at: number,
@@ -110,6 +109,10 @@ export class Match {
     return this.#advance(expire(this.game, this.state, context), context);
   }
 
+  snapshotTime(view: unknown, wallNow: number): number {
+    return Math.max(wallNow, this.game.snapshotTimeFloor?.(view) ?? wallNow);
+  }
+
   snapshot(viewer: Viewer) {
     return {
       view: this.game.view(this.state, viewer),
@@ -118,6 +121,6 @@ export class Match {
   }
 }
 
-export function matchContext(match: Match | undefined): Context {
-  return { now: Math.max(Date.now(), match?.at ?? 0), random };
+export function matchContext(match: Match | undefined, wallNow: number): Context {
+  return { now: Math.max(wallNow, match?.at ?? 0), random };
 }
