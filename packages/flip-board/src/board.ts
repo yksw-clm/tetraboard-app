@@ -52,3 +52,32 @@ export function place(board: Board, seat: Seat, square: Square, flipped: readonl
   for (const other of flipped) next[other] = seat;
   return next;
 }
+
+export function isEdge(square: Square): boolean {
+  const row = Math.floor(square / width);
+  const column = square % width;
+  return row === 0 || row === width - 1 || column === 0 || column === width - 1;
+}
+
+const corners = new Set<Square>([0, width - 1, width * (width - 1), width * width - 1]);
+
+export function chooseSquare(
+  moves: readonly Square[],
+  score: (square: Square) => number,
+  noise: number,
+  random: () => number,
+): Square | null {
+  const cornerMoves = moves.filter((square) => corners.has(square));
+  const candidates = cornerMoves.length > 0 ? cornerMoves : moves;
+
+  let best = null;
+  let bestScore = -Infinity;
+  for (const square of candidates) {
+    const candidate = score(square) + noise * random();
+    if (candidate > bestScore) {
+      best = square;
+      bestScore = candidate;
+    }
+  }
+  return best;
+}

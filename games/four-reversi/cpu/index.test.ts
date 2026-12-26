@@ -16,7 +16,7 @@ function seededRandom(seed: number) {
   };
 }
 
-function play(level: (typeof levels)[number], seed: number, departure: boolean) {
+function play(seatLevels: readonly (typeof levels)[number][], seed: number, departure = false) {
   const random = seededRandom(seed);
   let state = opening;
   for (let move = 0; move < 56 && state.turn !== null; move++) {
@@ -26,7 +26,7 @@ function play(level: (typeof levels)[number], seed: number, departure: boolean) 
     if (state.turn === null) break;
 
     const { seat, number } = state.turn;
-    const action = fourReversiCpu[level](fourReversi.view(state, seat), seat, random);
+    const action = fourReversiCpu[seatLevels[seat]](fourReversi.view(state, seat), seat, random);
     if (action === null) throw new Error(`種 ${seed} の ${number} 手目に着手しなかった`);
     const step = act(fourReversi, state, { seat, turn: number, action }, context);
     if (!step.ok) throw new Error(`種 ${seed} の ${number} 手目が失敗した (${step.reason})`);
@@ -43,13 +43,13 @@ function position(rows: string): State {
 }
 
 test.each(levels)("%s は合法手だけで終局する", (level) => {
-  const state = play(level, 42, false);
+  const state = play([level, level, level, level], 42);
   expect(state.turn).toBeNull();
   expect(state.outcome).toHaveLength(4);
 });
 
 test.each(levels)("%s は途中で席が抜けても合法手だけで終局する", (level) => {
-  const state = play(level, 2026, true);
+  const state = play([level, level, level, level], 2026, true);
   expect(state.turn).toBeNull();
   expect(state.outcome).toHaveLength(4);
   expect(state.withdrawn).toHaveLength(1);
@@ -71,7 +71,7 @@ test.each(levels)("%s は角が取れるなら取る", (level) => {
 });
 
 test("ふつうは相手に角を渡す手を避ける", () => {
-  const view = position("......../..20..../.21...../..0...../...123../......../......../........");
+  const view = position("......../....3.../...03.../...033../..213.../..121.../.1302.../........");
   const moves = legalMoves(view, 0);
   const safe = moves.filter((square) => {
     const board = place(view.board, 0, square, flippedBy(view.board, 0, square));
@@ -79,9 +79,8 @@ test("ふつうは相手に角を渡す手を避ける", () => {
       legalMoves({ ...view, board }, seat).every((reply) => !corners.includes(reply)),
     );
   });
-  expect(moves).toContain(9);
-  expect(safe).not.toContain(9);
-  expect(safe).toContain(8);
+  expect(moves).toContain(48);
+  expect(safe).toEqual([30, 37]);
 
   expect(safe).toContain(fourReversiCpu.normal(view, 0, () => 0)?.square);
 });
@@ -114,4 +113,18 @@ test.each(levels)("%s は凍結した離脱後の表示で手を選べる", (lev
 test.each(levels)("%s は番でない席から手を選べない", (level) => {
   const view = fourReversi.view(opening, 1);
   expect(() => fourReversiCpu[level](view, 1, () => 0)).toThrow("CPU の席に番がありません");
+});
+
+test("ふつうは席を入れ替えた200局で1位を75局分以上取る", () => {
+  let firstPlaces = 0;
+  for (const normal of [0, 1, 2, 3]) {
+    const seatLevels = [0, 1, 2, 3].map((seat) => (seat === normal ? "normal" : "easy"));
+    for (let seed = 1; seed <= 50; seed++) {
+      const { outcome } = play(seatLevels, seed);
+      if (outcome === null) throw new Error(`席 ${normal}、種 ${seed} の対局が未完了`);
+      const first = outcome.filter(({ rank }) => rank === 1);
+      if (first.some(({ seats }) => seats.includes(normal))) firstPlaces += 1 / first.length;
+    }
+  }
+  expect(firstPlaces).toBeGreaterThanOrEqual(75);
 });

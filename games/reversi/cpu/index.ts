@@ -1,4 +1,4 @@
-import { flippedBy, place, type Board, type Square } from "@tetraboard/flip-board";
+import { chooseSquare, flippedBy, place, type Board, type Square } from "@tetraboard/flip-board";
 import type { ChooseAction, Seat } from "@tetraboard/game-core";
 import { legalMoves, type ReversiTypes } from "../rules/index.ts";
 
@@ -15,20 +15,13 @@ function choose(score: Scoring, noise: number): ChooseAction<ReversiTypes> {
   return ({ board, turn }, seat, random) => {
     if (turn?.seat !== seat) throw new Error("CPU の席に番がありません");
 
-    const moves = legalMoves(board, seat);
-    const corners = moves.filter((square) => cornerNeighbors.has(square));
-    const candidates = corners.length > 0 ? corners : moves;
-
-    let best = null;
-    let bestScore = -Infinity;
-    for (const square of candidates) {
-      const candidate = score(board, seat, square) + noise * random();
-      if (candidate > bestScore) {
-        best = { square };
-        bestScore = candidate;
-      }
-    }
-    return best;
+    const square = chooseSquare(
+      legalMoves(board, seat),
+      (move) => score(board, seat, move),
+      noise,
+      random,
+    );
+    return square === null ? null : { square };
   };
 }
 

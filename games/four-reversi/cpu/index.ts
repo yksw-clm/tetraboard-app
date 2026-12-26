@@ -1,4 +1,4 @@
-import { flippedBy, place, type Square } from "@tetraboard/flip-board";
+import { chooseSquare, flippedBy, isEdge, place, type Square } from "@tetraboard/flip-board";
 import type { ChooseAction, Seat } from "@tetraboard/game-core";
 import {
   legalMoves,
@@ -20,22 +20,13 @@ function choose(score: Scoring, noise: number): ChooseAction<FourReversiTypes> {
   return (view, seat, random) => {
     if (view.turn?.seat !== seat) throw new Error("CPU の席に番がありません");
 
-    const moves = legalMoves(view, seat);
-    const cornerMoves = moves.filter((square) => corners.has(square));
-    // 反転数や相手の応手による点差があっても、取れる角を優先する。
-    const candidates = cornerMoves.length > 0 ? cornerMoves : moves;
-
-    let best = null;
-    let bestScore = -Infinity;
-    for (const square of candidates) {
-      const flipped = flippedBy(view.board, seat, square);
-      const candidate = score(view, seat, square, flipped) + noise * random();
-      if (candidate > bestScore) {
-        best = { square };
-        bestScore = candidate;
-      }
-    }
-    return best;
+    const square = chooseSquare(
+      legalMoves(view, seat),
+      (move) => score(view, seat, move, flippedBy(view.board, seat, move)),
+      noise,
+      random,
+    );
+    return square === null ? null : { square };
   };
 }
 
@@ -53,6 +44,6 @@ export const fourReversiCpu: {
       penalty += replies.length;
       if (replies.some((reply) => corners.has(reply))) penalty += 25;
     }
-    return 2 * flipped.length - penalty / opponents.length;
+    return 2 * flipped.length + (isEdge(square) ? 6 : 0) - penalty / opponents.length;
   }, 2),
 };
