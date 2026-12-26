@@ -48,7 +48,9 @@ export function connectRoom(options: {
     const delay = retryDelay * (0.75 + Math.random() * 0.5);
     retryDelay = Math.min(retryDelay * 2, 8_000);
     retryTimer = setTimeout(() => start(), delay);
-    publish("reconnecting");
+    // 手動で開いた接続を全体の前に失ったら、次の接続に着席を持ち越さないよう知らせる。
+    status = "reconnecting";
+    options.status(status);
   }
 
   function start(opened?: (ok: boolean) => void) {

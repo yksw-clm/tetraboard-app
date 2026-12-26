@@ -259,3 +259,78 @@ test("close で接続・イベント・時計を片付け、開くのを待つ�
   expect(receive).not.toHaveBeenCalled();
   expect(status).not.toHaveBeenCalled();
 });
+
+test.each([
+  ["切断", (socket: Socket) => socket.close(1006)],
+  ["時間切れ", () => vi.advanceTimersByTime(10_000)],
+])(
+  "手動の接続が開いても全体の前に%sしたら、再接続を再通知する",
+  async (_failure, loseConnection) => {
+    const { connection, status, receive } = connect();
+    const opened = connection.reconnect();
+    const manual = sockets[1];
+    manual.open();
+    await expect(opened).resolves.toBe(true);
+    expect(status.mock.calls).toEqual([["connecting"], ["reconnecting"]]);
+
+    loseConnection(manual);
+
+    expect(status.mock.calls).toEqual([["connecting"], ["reconnecting"], ["reconnecting"]]);
+    expect(receive).not.toHaveBeenCalled();
+  },
+);
+
+test("合図の応答を待つ間に切れても、その期限に次の接続は閉じない", () => {
+  const { connection, socket } = connect();
+  socket.open();
+  socket.receive();
+  vi.advanceTimersByTime(20_000);
+  expect(socket.sent).toEqual([enter, "ping"]);
+  socket.close(1006);
+  vi.advanceTimersByTime(500);
+  const next = sockets[1];
+  next.open();
+  next.receive();
+
+  vi.advanceTimersByTime(4_500);
+
+  expect(connection.send(ready)).toBe(true);
+  expect(next.sent).toEqual([enter, JSON.stringify(ready)]);
+});
+
+test("再試行を待つ間に close したら新しい接続を開かない", () => {
+  const { connection, socket } = connect();
+  socket.close(1006);
+
+  connection.close();
+  vi.advanceTimersByTime(500);
+
+  expect(sockets).toHaveLength(1);
+});
+
+test("WebSocket が開いても全体の前は操作を送れない", () => {
+  const { connection, socket } = connect();
+  socket.open();
+
+  const sent = connection.send(ready);
+
+  expect(sent).toBe(false);
+  expect(socket.sent).toEqual([enter]);
+});
+
+test("前面への復帰が重なっても最初の合図の応答期限で接続を捨てる", () => {
+  const { socket } = connect();
+  socket.open();
+  socket.receive();
+  documentEvents.dispatchEvent(new Event("visibilitychange"));
+  vi.advanceTimersByTime(4_000);
+  documentEvents.visibilityState = "hidden";
+  documentEvents.dispatchEvent(new Event("visibilitychange"));
+  documentEvents.visibilityState = "visible";
+  documentEvents.dispatchEvent(new Event("visibilitychange"));
+  expect(socket.sent).toEqual([enter, "ping", "ping"]);
+
+  vi.advanceTimersByTime(1_000);
+
+  expect(socket.readyState).toBe(3);
+});
